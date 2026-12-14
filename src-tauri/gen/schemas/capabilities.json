@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Default capabilities for Panom Windows lazy UI shells","local":true,"windows":["popup","manager","queue_hud"],"permissions":["core:default","core:window:allow-start-dragging"]}}

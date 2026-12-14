@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-release/
+Panom-Portable/
+src-tauri/target/
+*.exe
+*.msi
+*.zip
+*.log
+.env
+.env.*
+planlar/
+Prototipler/
+.DS_Store
+Thumbs.db

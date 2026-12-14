@@ -1,0 +1,30 @@
+{
+  "name": "clipkeep",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ClipKeep — Fast, local-first Windows clipboard manager, encrypted notes vault, offline OCR & smart paste studio",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check src vite.config.ts vitest.config.ts",
+    "format": "biome format --write src vite.config.ts vitest.config.ts",
+    "test": "vitest run",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "solid-js": "^1.9.20"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@tauri-apps/cli": "^2.13.0",
+    "jsdom": "^31.0.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vite-plugin-solid": "^2.11.17",
+    "vitest": "^5.1.2"
+  }
+}
