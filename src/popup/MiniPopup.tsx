@@ -4132,9 +4132,44 @@ export function MiniPopup() {
                           </button>
                         </div>
                         <div class="p-note-bottom-row">
-                          {renderNoteCardSub(m.item, noteLocked())}
+                          <button
+                            type="button"
+                            class="p-note-sub-btn"
+                            onClick={(ev) => {
+                              if (m.kind === "note") {
+                                openNoteFromPopup(m.item, {
+                                  plainTextOnly: ev.shiftKey,
+                                  autoEnter: ev.ctrlKey,
+                                });
+                              }
+                            }}
+                            onContextMenu={(ev) => {
+                              if (m.kind === "note") openNoteCtxMenu(ev, m.item);
+                            }}
+                          >
+                            {renderNoteCardSub(m.item, noteLocked())}
+                          </button>
                           <div class="p-clip-actions">
-                            <span class="badge">{t("popup.noteBadge")}</span>
+                            <button
+                              type="button"
+                              class="badge p-badge-btn"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                if (m.kind === "note") {
+                                  openNoteFromPopup(m.item, {
+                                    plainTextOnly: ev.shiftKey,
+                                    autoEnter: ev.ctrlKey,
+                                  });
+                                }
+                              }}
+                              onContextMenu={(ev) => {
+                                if (m.kind === "note") openNoteCtxMenu(ev, m.item);
+                              }}
+                            >
+                              {m.item.blocks.length === 1
+                                ? t("popup.pasteBtn")
+                                : t("popup.openBtn")}
+                            </button>
                             {!noteLocked() ? renderNoteQuickActionButtons(m.item) : null}
                             <button
                               type="button"
@@ -5227,22 +5262,6 @@ export function MiniPopup() {
                         <button
                           type="button"
                           class="p-item-main"
-                          draggable={
-                            !noteLocked() && !n.blocks.some((b) => b.locked || b.type === "secret")
-                          }
-                          onDragStart={(ev) => {
-                            if (
-                              noteLocked() ||
-                              n.blocks.some((b) => b.locked || b.type === "secret")
-                            ) {
-                              ev.preventDefault();
-                              return;
-                            }
-                            ev.dataTransfer?.setData(
-                              "text/plain",
-                              n.blocks.map((b) => b.value).join("\n"),
-                            );
-                          }}
                           onContextMenu={(ev) => openNoteCtxMenu(ev, n)}
                           onClick={(ev) => {
                             openNoteFromPopup(n, {
@@ -5255,11 +5274,36 @@ export function MiniPopup() {
                         </button>
                       </div>
                       <div class="p-note-bottom-row">
-                        {renderNoteCardSub(n, noteLocked())}
+                        <button
+                          type="button"
+                          class="p-note-sub-btn"
+                          data-testid={`popup-note-sub-paste-${n.id}`}
+                          onContextMenu={(ev) => openNoteCtxMenu(ev, n)}
+                          onClick={(ev) => {
+                            openNoteFromPopup(n, {
+                              plainTextOnly: ev.shiftKey,
+                              autoEnter: ev.ctrlKey,
+                            });
+                          }}
+                        >
+                          {renderNoteCardSub(n, noteLocked())}
+                        </button>
                         <div class="p-clip-actions">
-                          <span class="badge">
+                          <button
+                            type="button"
+                            class="badge p-badge-btn"
+                            data-testid={`popup-note-badge-paste-${n.id}`}
+                            onContextMenu={(ev) => openNoteCtxMenu(ev, n)}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              openNoteFromPopup(n, {
+                                plainTextOnly: ev.shiftKey,
+                                autoEnter: ev.ctrlKey,
+                              });
+                            }}
+                          >
                             {n.blocks.length === 1 ? t("popup.pasteBtn") : t("popup.openBtn")}
-                          </span>
+                          </button>
                           <Show when={!noteLocked()}>{renderNoteQuickActionButtons(n)}</Show>
                           <button
                             type="button"

@@ -77,7 +77,12 @@ fn resolve_effective_decision(state: &AppState) -> Option<DetectionDecision> {
     if cur.as_ref().is_some_and(|d| d.target_hwnd != 0) {
         return cur;
     }
-    let anchor_hwnd = state.sticky_session.target_hwnd_if_active()?;
+    let popup_guard_hwnd = state.popup_guard.target_hwnd.load(Ordering::Acquire);
+    let anchor_hwnd = if popup_guard_hwnd != 0 {
+        popup_guard_hwnd
+    } else {
+        state.sticky_session.target_hwnd_if_active()?
+    };
     if let Some(mut d) = cur {
         d.target_hwnd = anchor_hwnd;
         return Some(d);

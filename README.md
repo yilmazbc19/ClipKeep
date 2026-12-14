@@ -11,6 +11,22 @@ ClipKeep replaces basic clipboard history tools with a privacy-hardened, ultra-r
 
 ---
 
+## Why ClipKeep?
+
+| Feature | ClipKeep | Windows `Win+V` | Ditto | CopyQ |
+| :--- | :---: | :---: | :---: | :---: |
+| **Zero-focus floating popup (`WS_EX_NOACTIVATE`)** | ✅ Yes | ✅ Yes | ⚠️ Partial | ❌ Steals focus by default |
+| **Local AES-256-GCM-SIV encrypted vault** | ✅ Yes (Argon2 + DPAPI) | ❌ Plain / Cloud sync | ⚠️ Optional SQLCipher | ❌ Plaintext storage |
+| **Structured multi-field notes & forms** | ✅ Yes (`Tab` Queue + UIA) | ❌ No | ❌ Single clips only | ⚠️ Tabs + scripting |
+| **Built-in offline 2FA (TOTP) authenticator** | ✅ Yes (burn-after-paste) | ❌ No | ❌ No | ❌ No |
+| **Offline screen & image OCR (`Windows.Media.Ocr`)** | ✅ Native & offline | ❌ No | ❌ No | ❌ Needs external plugin |
+| **Image blur/mosaic redaction & cropping** | ✅ Built-in | ❌ No | ❌ No | ❌ No |
+| **Password-manager incognito suppression** | ✅ Native Windows markers | ✅ Native | ⚠️ Manual rules | ⚠️ Manual rules |
+| **24 Themes + 13 UI Languages** | ✅ Yes | ❌ System only | ⚠️ Basic skins | ✅ Custom CSS |
+| **Open Source License** | ✅ GPLv3 | ❌ Proprietary | ✅ GPLv3 | ✅ GPLv3 |
+
+---
+
 ## Download & Install
 
 Grab the latest pre-built Windows binaries from **[GitHub Releases](https://github.com/yilmazbc19/ClipKeep/releases/latest)**:

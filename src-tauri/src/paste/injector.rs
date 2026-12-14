@@ -247,7 +247,14 @@ mod win32_impl {
                 let _ = AttachThreadInput(cur_tid, fg_tid, 0);
             }
 
-            thread::sleep(Duration::from_millis(20));
+            for _attempt in 0..4 {
+                thread::sleep(Duration::from_millis(15));
+                let now_fg = GetForegroundWindow();
+                if now_fg == target || resolve_root_hwnd(now_fg as isize) == root_hwnd {
+                    return true;
+                }
+                let _ = SetForegroundWindow(target);
+            }
             let now_fg = GetForegroundWindow();
             now_fg == target || resolve_root_hwnd(now_fg as isize) == root_hwnd
         }

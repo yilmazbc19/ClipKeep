@@ -262,6 +262,7 @@ pub fn show_popup_at(app: &AppHandle, anchor: AnchorSource, target_hwnd: isize) 
         dw,
         dh,
     );
+    install_noactivate_chrome(hwnd, &state.popup_guard);
 
     arm_popup_keyboard_handler(app, &state);
 

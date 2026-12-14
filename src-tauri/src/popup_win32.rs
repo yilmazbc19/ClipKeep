@@ -498,7 +498,7 @@ mod win32_impl {
         let len =
             usize::try_from(unsafe { GetClassNameW(child, cls.as_mut_ptr(), 64) }).unwrap_or(0);
         let name = String::from_utf16_lossy(&cls[..len]);
-        if name.starts_with("Chrome_WidgetWin") {
+        if name.starts_with("Chrome_WidgetWin") || name == "Chrome_RenderWidgetHostHWND" {
             let mut existing = 0_usize;
             let already = unsafe {
                 GetWindowSubclass(

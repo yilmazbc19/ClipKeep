@@ -1113,5 +1113,50 @@ describe("Section 12 Verification (Multi-Theme, Folder Colors, Smart Fill, Rules
     await flushUi(20);
     expect(footerBlurBtn.getAttribute("aria-pressed")).toBe("true");
     expect(mock.calls.some((c) => c.cmd === "security_toggle_privacy_blur")).toBe(true);
+
+    // 7. Clicking anywhere on a note card (title, subtitle area, or Yapıştır pill) pastes on 1st click,
+    //    and note .p-item-main does not set HTML5 draggable (which can swallow rapid clicks)
+    const devFolderChip = Array.from(host.querySelectorAll(".cat-strip .cat-chip")).find((b) =>
+      b.textContent?.includes("Geliştirici"),
+    ) as HTMLButtonElement;
+    expect(devFolderChip).toBeTruthy();
+    devFolderChip.click();
+    await flushUi(30);
+
+    const apiMainBtn = host.querySelector(".p-note-card .p-item-main") as HTMLButtonElement;
+    expect(apiMainBtn).toBeTruthy();
+    expect(apiMainBtn.getAttribute("draggable")).not.toBe("true");
+
+    const callsBeforeSub = mock.calls.length;
+    (
+      host.querySelector('[data-testid="popup-note-sub-paste-note-api"]') as HTMLButtonElement
+    ).click();
+    await flushUi(30);
+    expect(
+      mock.calls
+        .slice(callsBeforeSub)
+        .some(
+          (c) =>
+            c.cmd === "paste_item" &&
+            (c.args?.input as Record<string, unknown> | undefined)?.text ===
+              "https://api.example.com/v1",
+        ),
+    ).toBe(true);
+
+    const callsBeforeBadge = mock.calls.length;
+    (
+      host.querySelector('[data-testid="popup-note-badge-paste-note-api"]') as HTMLButtonElement
+    ).click();
+    await flushUi(30);
+    expect(
+      mock.calls
+        .slice(callsBeforeBadge)
+        .some(
+          (c) =>
+            c.cmd === "paste_item" &&
+            (c.args?.input as Record<string, unknown> | undefined)?.text ===
+              "https://api.example.com/v1",
+        ),
+    ).toBe(true);
   });
 });
