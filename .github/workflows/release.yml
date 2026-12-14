@@ -42,9 +42,9 @@ jobs:
           "portable=1`n" | Out-File "$portDir/portable.flag" -Encoding ascii -NoNewline
           Compress-Archive -Path "$portDir/*" -DestinationPath "release-artifacts/ClipKeep-Portable.zip" -CompressionLevel Optimal
           Remove-Item -Recurse -Force $portDir
-          Get-FileHash release-artifacts/* -Algorithm SHA256 |
-            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
-            Out-File release-artifacts/SHA256SUMS.txt -Encoding utf8
+          $sums = Get-FileHash "release-artifacts/ClipKeep-Setup.exe", "release-artifacts/ClipKeep-Portable.zip" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" }
+          $sums | Out-File -FilePath "release-artifacts/SHA256SUMS.txt" -Encoding utf8
       - name: Upload GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
