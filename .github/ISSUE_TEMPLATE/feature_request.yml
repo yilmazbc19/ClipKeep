@@ -1,0 +1,19 @@
+name: Feature Request
+description: Suggest an improvement or new feature for ClipKeep
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What workflow problem does this solve?
+      description: Describe what feels slow or missing in your daily usage.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed behavior
+      description: How should the feature work in Mini Pano or Studio?
+    validations:
+      required: true

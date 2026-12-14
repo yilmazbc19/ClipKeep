@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a Security Vulnerability Privately
+    url: https://github.com/yilmazbc19/ClipKeep/security/advisories/new
+    about: Never post vault/cryptography or clipboard leak bugs publicly.

@@ -3,10 +3,26 @@
 **Fast, local-first Windows clipboard manager, encrypted notes vault, offline OCR & smart paste studio — built with Rust, Win32 APIs, Tauri v2, and SolidJS.**
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6.svg)](#build-from-source)
-[![Built With](https://img.shields.io/badge/Built%20With-Rust%20%2B%20Tauri%20v2%20%2B%20SolidJS-orange.svg)](#tech-stack)
+[![CI](https://github.com/yilmazbc19/ClipKeep/actions/workflows/ci.yml/badge.svg)](https://github.com/yilmazbc19/ClipKeep/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/yilmazbc19/ClipKeep?label=Download)](https://github.com/yilmazbc19/ClipKeep/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6.svg)](#download--install)
 
 ClipKeep replaces basic clipboard history tools with a privacy-hardened, ultra-responsive desktop workspace. Keep your recent copies, structured multi-field templates (logins, IBANs, API keys, checklists), offline 2FA codes, and quick text transforms one hotkey away — **100% locally on your device, with zero cloud telemetry.**
+
+---
+
+## Download & Install
+
+Grab the latest pre-built Windows binaries from **[GitHub Releases](https://github.com/yilmazbc19/ClipKeep/releases/latest)**:
+
+- **`ClipKeep-Setup.exe`** — Standard Windows installer
+- **`ClipKeep-Portable.zip`** — Standalone portable build (`portable.flag` stores all encrypted data beside the `.exe`)
+- **`SHA256SUMS.txt`** — Checksums to verify file integrity before running:
+  ```powershell
+  Get-FileHash .\ClipKeep-Setup.exe -Algorithm SHA256
+  ```
+
+> **Windows SmartScreen note:** Unsigned open-source binaries may show a Windows SmartScreen prompt until Authenticode signing is added. Every release is compiled directly on GitHub Actions from [`.github/workflows/release.yml`](.github/workflows/release.yml), or you can [build from source](#build-from-source) yourself.
 
 ---
 
@@ -101,12 +117,8 @@ pnpm tauri build --no-bundle
 
 ---
 
-## Security Note on Unsigned Builds
+## Security & Contributing
 
-ClipKeep is 100% open source and runs locally without outbound telemetry. Until official Authenticode signing (e.g. via SignPath Open Source) is enabled, newly published release binaries may trigger Windows SmartScreen warnings because they are not signed by a paid EV certificate. You can verify build transparency via `.github/workflows/` or compile directly from source above.
-
----
-
-## License
-
-This project is licensed under the **GNU General Public License v3.0** (`GPL-3.0-only`). See [LICENSE](LICENSE) for full terms. Anyone is free to use, study, modify, and share ClipKeep; derivative distributions must remain open source under GPLv3.
+- **Security:** ClipKeep runs 100% locally with zero telemetry. Never share vault bugs publicly — see [SECURITY.md](SECURITY.md).
+- **Contributing:** PRs, bug reports, and UI translations (13 locales) are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+- **License:** Licensed under the **GNU General Public License v3.0** (`GPL-3.0-only`) — see [LICENSE](LICENSE). Anyone is free to use, study, modify, and share ClipKeep; derivative distributions must remain open source under GPLv3.
