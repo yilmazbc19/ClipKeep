@@ -2773,38 +2773,43 @@ export function MiniPopup() {
     }
   };
 
-  const renderNoteCardMeta = (n: PopNote, locked: boolean) => {
+  const renderNoteCardTitle = (n: PopNote, locked: boolean) => {
     const ctxMatched = !locked && noteMatchesContext(n);
+    return (
+      <div class="p-title" style={{ display: "flex", "align-items": "center", gap: "4px" }}>
+        <Show when={n.isPinned}>
+          <span
+            data-testid={`popup-note-pin-badge-${n.id}`}
+            style={{ color: "var(--accent)", "flex-shrink": "0" }}
+            aria-hidden="true"
+          >
+            ★
+          </span>
+        </Show>
+        <span
+          style={{ overflow: "hidden", "text-overflow": "ellipsis", "min-width": "0", flex: "1" }}
+        >
+          {n.title}
+        </span>
+        <Show when={ctxMatched}>
+          <span class="p-note-ctx-badge" data-testid={`popup-note-ctx-badge-${n.id}`}>
+            <span class="p-note-ctx-dot" aria-hidden="true" />
+            {t("popup.contextMatchedBadge")}
+          </span>
+        </Show>
+      </div>
+    );
+  };
+
+  const renderNoteCardSub = (n: PopNote, locked: boolean) => {
     const metaTags = locked ? [] : (n.tags ?? []).slice(0, 2);
     const metaDomains = locked ? [] : (n.domains ?? []).slice(0, 1);
     return (
-      <>
-        <div class="p-title" style={{ display: "flex", "align-items": "center", gap: "4px" }}>
-          <Show when={n.isPinned}>
-            <span
-              data-testid={`popup-note-pin-badge-${n.id}`}
-              style={{ color: "var(--accent)", "flex-shrink": "0" }}
-              aria-hidden="true"
-            >
-              ★
-            </span>
-          </Show>
-          <span style={{ overflow: "hidden", "text-overflow": "ellipsis", "min-width": "0" }}>
-            {n.title}
-          </span>
-          <Show when={ctxMatched}>
-            <span class="p-note-ctx-badge" data-testid={`popup-note-ctx-badge-${n.id}`}>
-              <span class="p-note-ctx-dot" aria-hidden="true" />
-              {t("popup.contextMatchedBadge")}
-            </span>
-          </Show>
-        </div>
-        <div class="p-sub">
-          {n.isLocked ? t("popup.lockedNote") : t("list.fieldsCount", { n: n.blocks.length })}
-          <For each={metaTags}>{(tg) => <span class="p-note-meta-chip">#{tg}</span>}</For>
-          <For each={metaDomains}>{(dom) => <span class="p-note-meta-chip">{dom}</span>}</For>
-        </div>
-      </>
+      <div class="p-sub" style={{ flex: "1", "min-width": "0" }}>
+        {n.isLocked ? t("popup.lockedNote") : t("list.fieldsCount", { n: n.blocks.length })}
+        <For each={metaTags}>{(tg) => <span class="p-note-meta-chip">#{tg}</span>}</For>
+        <For each={metaDomains}>{(dom) => <span class="p-note-meta-chip">{dom}</span>}</For>
+      </div>
     );
   };
 
@@ -4104,180 +4109,207 @@ export function MiniPopup() {
                       m.kind === "note" ? folderToneForCat(m.item.categoryId) : undefined
                     }
                   >
-                    <div class="p-item-wrap">
-                      {renderSlotBadge(idx())}
-                      <button
-                        type="button"
-                        class="p-item-main"
-                        onClick={(ev) => {
-                          if (m.kind === "clip") {
-                            void pasteIntoTarget(
-                              m.item.content,
-                              m.item.sensitivity !== "normal",
-                              m.item.id,
-                              undefined,
-                              { plainTextOnly: ev.shiftKey, autoEnter: ev.ctrlKey },
-                            );
-                          } else {
-                            openNoteFromPopup(m.item, {
-                              plainTextOnly: ev.shiftKey,
-                              autoEnter: ev.ctrlKey,
-                            });
-                          }
-                        }}
-                        onContextMenu={(ev) => {
-                          if (m.kind === "note") {
-                            openNoteCtxMenu(ev, m.item);
-                          } else {
-                            ev.preventDefault();
-                            setNoteCtxMenu(null);
-                            setClipCtxMenu({
-                              x: Math.max(8, Math.min(window.innerWidth - 220, ev.clientX)),
-                              y: Math.max(8, Math.min(window.innerHeight - 360, ev.clientY)),
-                              clip: m.item,
-                            });
-                          }
-                        }}
-                      >
-                        <div class="p-item-row-flex">
-                          <Show when={m.kind === "clip" ? m.item : null}>
-                            {(clipItem) => (
-                              <ClipThumbnail
-                                clipId={clipItem().id}
-                                hasThumbnail={
-                                  Boolean(clipItem().hasThumbnail) && !clipItem().isLocked
-                                }
-                                blurred={
-                                  Boolean(clipItem().isLocked) ||
-                                  clipItem().sensitivity !== "normal" ||
-                                  blurOn()
-                                }
-                                variant="mini"
-                              />
-                            )}
-                          </Show>
-                          <div style={{ "min-width": "0", flex: "1" }}>
-                            {m.kind === "note" ? (
-                              renderNoteCardMeta(m.item, noteLocked())
-                            ) : (
-                              <>
-                                <div class="p-title">
-                                  {m.item.title}
-                                  <Show when={getClipSemanticBadge(m.item)}>
-                                    {(sb) => (
-                                      <span
-                                        class={sb().cls}
-                                        style={{ "margin-inline-start": "5px" }}
-                                      >
-                                        {t(sb().labelKey)}
-                                      </span>
-                                    )}
-                                  </Show>
-                                </div>
-                                <div class="p-sub">{m.item.preview}</div>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </button>
-                      <div class="p-clip-actions">
-                        <span class="badge">
-                          {m.kind === "clip" ? t("popup.clipBadge") : t("popup.noteBadge")}
-                        </span>
-                        <Show when={m.kind === "clip" && m.item.type === "files"}>
+                    {m.kind === "note" ? (
+                      <div class="p-item-wrap p-note-wrap">
+                        <div class="p-note-top-row">
+                          {renderSlotBadge(idx())}
                           <button
                             type="button"
-                            class="p-clip-action-btn"
-                            title={t("clip.copyPathsBtn")}
+                            class="p-item-main"
                             onClick={(ev) => {
-                              ev.stopPropagation();
-                              if (m.kind !== "clip") return;
-                              const clipItem = m.item;
-                              void copyResolvedClipFilePaths(clipItem, {
-                                resolvedText: resolvedClipTexts()[clipItem.id] ?? undefined,
-                                onRequireVaultUnlock: () => toast(t("popup.lockedNote")),
-                                onError: toast,
-                                onResolved: (full) =>
-                                  setResolvedClipTexts((prev) => ({
-                                    ...prev,
-                                    [clipItem.id]: full,
-                                  })),
-                                onCopied: () => toast(t("clip.pathsCopiedToast")),
-                              });
-                            }}
-                          >
-                            {t("clip.copyPathsBtn")}
-                          </button>
-                        </Show>
-                        <Show
-                          when={
-                            m.kind === "clip" && m.item.type !== "image" && m.item.type !== "files"
-                          }
-                        >
-                          <button
-                            type="button"
-                            class="p-clip-action-btn"
-                            title={t("popup.copyOnlyBtn")}
-                            aria-label={t("popup.copyOnlyBtn")}
-                            onClick={(ev) => {
-                              ev.stopPropagation();
-                              if (m.kind === "clip") void copyClipToClipboardOnly(m.item);
-                            }}
-                          >
-                            <SfIcon name="copy" size={11} />
-                          </button>
-                        </Show>
-                        {m.kind === "note" && !noteLocked()
-                          ? renderNoteQuickActionButtons(m.item)
-                          : null}
-                        <button
-                          type="button"
-                          class={`p-clip-action-btn ${isExp() ? "active" : ""}`}
-                          title={isExp() ? t("popup.collapseBtn") : t("popup.expandBtn")}
-                          aria-label={isExp() ? t("popup.collapseBtn") : t("popup.expandBtn")}
-                          aria-expanded={isExp()}
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            if (m.kind === "clip") toggleExpandedClip(m.item.id);
-                            else toggleExpandedNote(m.item.id);
-                          }}
-                        >
-                          <SfIcon name={isExp() ? "arrowUp" : "chevronDown"} size={12} />
-                        </button>
-                        <Show
-                          when={
-                            m.kind === "clip" &&
-                            (m.item.sensitivity !== "normal" || Boolean(m.item.isLocked))
-                          }
-                        >
-                          <button
-                            type="button"
-                            class={`p-clip-action-btn ${peekCtrl.isPeeking(m.item.id) ? "active" : ""}`}
-                            title={
-                              peekCtrl.isPeeking(m.item.id)
-                                ? t("clip.peekHideBtn")
-                                : t("clip.peekBtn")
-                            }
-                            aria-label={
-                              peekCtrl.isPeeking(m.item.id)
-                                ? t("clip.peekHideBtn")
-                                : t("clip.peekBtn")
-                            }
-                            onClick={(ev) => {
-                              ev.stopPropagation();
-                              if (m.kind === "clip") {
-                                void peekCtrl.togglePeek(m.item.id, m.item.content);
+                              if (m.kind === "note") {
+                                openNoteFromPopup(m.item, {
+                                  plainTextOnly: ev.shiftKey,
+                                  autoEnter: ev.ctrlKey,
+                                });
                               }
                             }}
+                            onContextMenu={(ev) => {
+                              if (m.kind === "note") openNoteCtxMenu(ev, m.item);
+                            }}
                           >
-                            <SfIcon
-                              name={peekCtrl.isPeeking(m.item.id) ? "eyeOff" : "eye"}
-                              size={11}
-                            />
+                            {renderNoteCardTitle(m.item, noteLocked())}
                           </button>
-                        </Show>
+                        </div>
+                        <div class="p-note-bottom-row">
+                          {renderNoteCardSub(m.item, noteLocked())}
+                          <div class="p-clip-actions">
+                            <span class="badge">{t("popup.noteBadge")}</span>
+                            {!noteLocked() ? renderNoteQuickActionButtons(m.item) : null}
+                            <button
+                              type="button"
+                              class={`p-clip-action-btn ${isExp() ? "active" : ""}`}
+                              title={isExp() ? t("popup.collapseBtn") : t("popup.expandBtn")}
+                              aria-label={isExp() ? t("popup.collapseBtn") : t("popup.expandBtn")}
+                              aria-expanded={isExp()}
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                toggleExpandedNote(m.item.id);
+                              }}
+                            >
+                              <SfIcon name={isExp() ? "arrowUp" : "chevronDown"} size={12} />
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                    </div>
+                    ) : (
+                      <div class="p-item-wrap">
+                        {renderSlotBadge(idx())}
+                        <button
+                          type="button"
+                          class="p-item-main"
+                          onClick={(ev) => {
+                            if (m.kind === "clip") {
+                              void pasteIntoTarget(
+                                m.item.content,
+                                m.item.sensitivity !== "normal",
+                                m.item.id,
+                                undefined,
+                                { plainTextOnly: ev.shiftKey, autoEnter: ev.ctrlKey },
+                              );
+                            }
+                          }}
+                          onContextMenu={(ev) => {
+                            if (m.kind === "clip") {
+                              ev.preventDefault();
+                              setNoteCtxMenu(null);
+                              setClipCtxMenu({
+                                x: Math.max(8, Math.min(window.innerWidth - 220, ev.clientX)),
+                                y: Math.max(8, Math.min(window.innerHeight - 360, ev.clientY)),
+                                clip: m.item,
+                              });
+                            }
+                          }}
+                        >
+                          <div class="p-item-row-flex">
+                            <Show when={m.kind === "clip" ? m.item : null}>
+                              {(clipItem) => (
+                                <ClipThumbnail
+                                  clipId={clipItem().id}
+                                  hasThumbnail={
+                                    Boolean(clipItem().hasThumbnail) && !clipItem().isLocked
+                                  }
+                                  blurred={
+                                    Boolean(clipItem().isLocked) ||
+                                    clipItem().sensitivity !== "normal" ||
+                                    blurOn()
+                                  }
+                                  variant="mini"
+                                />
+                              )}
+                            </Show>
+                            <div style={{ "min-width": "0", flex: "1" }}>
+                              <div class="p-title">
+                                {m.item.title}
+                                <Show
+                                  when={m.kind === "clip" ? getClipSemanticBadge(m.item) : null}
+                                >
+                                  {(sb) => (
+                                    <span class={sb().cls} style={{ "margin-inline-start": "5px" }}>
+                                      {t(sb().labelKey)}
+                                    </span>
+                                  )}
+                                </Show>
+                              </div>
+                              <div class="p-sub">{m.item.preview}</div>
+                            </div>
+                          </div>
+                        </button>
+                        <div class="p-clip-actions">
+                          <span class="badge">{t("popup.clipBadge")}</span>
+                          <Show when={m.kind === "clip" && m.item.type === "files"}>
+                            <button
+                              type="button"
+                              class="p-clip-action-btn"
+                              title={t("clip.copyPathsBtn")}
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                if (m.kind !== "clip") return;
+                                const clipItem = m.item;
+                                void copyResolvedClipFilePaths(clipItem, {
+                                  resolvedText: resolvedClipTexts()[clipItem.id] ?? undefined,
+                                  onRequireVaultUnlock: () => toast(t("popup.lockedNote")),
+                                  onError: toast,
+                                  onResolved: (full) =>
+                                    setResolvedClipTexts((prev) => ({
+                                      ...prev,
+                                      [clipItem.id]: full,
+                                    })),
+                                  onCopied: () => toast(t("clip.pathsCopiedToast")),
+                                });
+                              }}
+                            >
+                              {t("clip.copyPathsBtn")}
+                            </button>
+                          </Show>
+                          <Show
+                            when={
+                              m.kind === "clip" &&
+                              m.item.type !== "image" &&
+                              m.item.type !== "files"
+                            }
+                          >
+                            <button
+                              type="button"
+                              class="p-clip-action-btn"
+                              title={t("popup.copyOnlyBtn")}
+                              aria-label={t("popup.copyOnlyBtn")}
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                if (m.kind === "clip") void copyClipToClipboardOnly(m.item);
+                              }}
+                            >
+                              <SfIcon name="copy" size={11} />
+                            </button>
+                          </Show>
+                          <button
+                            type="button"
+                            class={`p-clip-action-btn ${isExp() ? "active" : ""}`}
+                            title={isExp() ? t("popup.collapseBtn") : t("popup.expandBtn")}
+                            aria-label={isExp() ? t("popup.collapseBtn") : t("popup.expandBtn")}
+                            aria-expanded={isExp()}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              toggleExpandedClip(m.item.id);
+                            }}
+                          >
+                            <SfIcon name={isExp() ? "arrowUp" : "chevronDown"} size={12} />
+                          </button>
+                          <Show
+                            when={
+                              m.kind === "clip" &&
+                              (m.item.sensitivity !== "normal" || Boolean(m.item.isLocked))
+                            }
+                          >
+                            <button
+                              type="button"
+                              class={`p-clip-action-btn ${peekCtrl.isPeeking(m.item.id) ? "active" : ""}`}
+                              title={
+                                peekCtrl.isPeeking(m.item.id)
+                                  ? t("clip.peekHideBtn")
+                                  : t("clip.peekBtn")
+                              }
+                              aria-label={
+                                peekCtrl.isPeeking(m.item.id)
+                                  ? t("clip.peekHideBtn")
+                                  : t("clip.peekBtn")
+                              }
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                if (m.kind === "clip") {
+                                  void peekCtrl.togglePeek(m.item.id, m.item.content);
+                                }
+                              }}
+                            >
+                              <SfIcon
+                                name={peekCtrl.isPeeking(m.item.id) ? "eyeOff" : "eye"}
+                                size={11}
+                              />
+                            </button>
+                          </Show>
+                        </div>
+                      </div>
+                    )}
                     <Show when={m.kind === "note" && inlineEditNoteId() === m.item.id}>
                       {m.kind === "note" ? renderInlineNoteEditor(m.item, true) : null}
                     </Show>
@@ -5162,82 +5194,87 @@ export function MiniPopup() {
                         : undefined
                     }
                   >
-                    <div class="p-item-wrap">
-                      <button
-                        type="button"
-                        data-testid="popup-note-drag-handle"
-                        class="p-note-drag-grip"
-                        title={t("popup.dragReorderTitle")}
-                        aria-label={t("popup.dragReorderTitle")}
-                        onClick={(ev) => ev.stopPropagation()}
-                        onPointerDown={(ev) => startPointerNoteDrag(ev, n.id)}
-                        onKeyDown={(ev) => {
-                          if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
-                            const cur = visibleCatNotes();
-                            const curIdx = cur.findIndex((item) => item.id === n.id);
-                            const nextIdx = ev.key === "ArrowUp" ? curIdx - 1 : curIdx + 1;
-                            if (curIdx >= 0 && nextIdx >= 0 && nextIdx < cur.length) {
-                              ev.preventDefault();
-                              ev.stopPropagation();
-                              void reorderVisibleCatNotes(
-                                n.id,
-                                cur[nextIdx].id,
-                                ev.key === "ArrowUp" ? "above" : "below",
-                              );
-                            }
-                          }
-                        }}
-                      >
-                        <SfIcon name="grip" size={12} />
-                      </button>
-                      {renderSlotBadge(idx())}
-                      <button
-                        type="button"
-                        class="p-item-main"
-                        draggable={
-                          !noteLocked() && !n.blocks.some((b) => b.locked || b.type === "secret")
-                        }
-                        onDragStart={(ev) => {
-                          if (
-                            noteLocked() ||
-                            n.blocks.some((b) => b.locked || b.type === "secret")
-                          ) {
-                            ev.preventDefault();
-                            return;
-                          }
-                          ev.dataTransfer?.setData(
-                            "text/plain",
-                            n.blocks.map((b) => b.value).join("\n"),
-                          );
-                        }}
-                        onContextMenu={(ev) => openNoteCtxMenu(ev, n)}
-                        onClick={(ev) => {
-                          openNoteFromPopup(n, {
-                            plainTextOnly: ev.shiftKey,
-                            autoEnter: ev.ctrlKey,
-                          });
-                        }}
-                      >
-                        {renderNoteCardMeta(n, noteLocked())}
-                      </button>
-                      <div class="p-clip-actions">
-                        <span class="badge">
-                          {n.blocks.length === 1 ? t("popup.pasteBtn") : t("popup.openBtn")}
-                        </span>
-                        <Show when={!noteLocked()}>{renderNoteQuickActionButtons(n)}</Show>
+                    <div class="p-item-wrap p-note-wrap">
+                      <div class="p-note-top-row">
                         <button
                           type="button"
-                          class={`p-clip-action-btn ${isExp() ? "active" : ""}`}
-                          title={isExp() ? t("popup.collapseBtn") : t("popup.expandBtn")}
-                          aria-label={isExp() ? t("popup.collapseBtn") : t("popup.expandBtn")}
-                          aria-expanded={isExp()}
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            toggleExpandedNote(n.id);
+                          data-testid="popup-note-drag-handle"
+                          class="p-note-drag-grip"
+                          title={t("popup.dragReorderTitle")}
+                          aria-label={t("popup.dragReorderTitle")}
+                          onClick={(ev) => ev.stopPropagation()}
+                          onPointerDown={(ev) => startPointerNoteDrag(ev, n.id)}
+                          onKeyDown={(ev) => {
+                            if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
+                              const cur = visibleCatNotes();
+                              const curIdx = cur.findIndex((item) => item.id === n.id);
+                              const nextIdx = ev.key === "ArrowUp" ? curIdx - 1 : curIdx + 1;
+                              if (curIdx >= 0 && nextIdx >= 0 && nextIdx < cur.length) {
+                                ev.preventDefault();
+                                ev.stopPropagation();
+                                void reorderVisibleCatNotes(
+                                  n.id,
+                                  cur[nextIdx].id,
+                                  ev.key === "ArrowUp" ? "above" : "below",
+                                );
+                              }
+                            }
                           }}
                         >
-                          <SfIcon name={isExp() ? "arrowUp" : "chevronDown"} size={12} />
+                          <SfIcon name="grip" size={12} />
                         </button>
+                        {renderSlotBadge(idx())}
+                        <button
+                          type="button"
+                          class="p-item-main"
+                          draggable={
+                            !noteLocked() && !n.blocks.some((b) => b.locked || b.type === "secret")
+                          }
+                          onDragStart={(ev) => {
+                            if (
+                              noteLocked() ||
+                              n.blocks.some((b) => b.locked || b.type === "secret")
+                            ) {
+                              ev.preventDefault();
+                              return;
+                            }
+                            ev.dataTransfer?.setData(
+                              "text/plain",
+                              n.blocks.map((b) => b.value).join("\n"),
+                            );
+                          }}
+                          onContextMenu={(ev) => openNoteCtxMenu(ev, n)}
+                          onClick={(ev) => {
+                            openNoteFromPopup(n, {
+                              plainTextOnly: ev.shiftKey,
+                              autoEnter: ev.ctrlKey,
+                            });
+                          }}
+                        >
+                          {renderNoteCardTitle(n, noteLocked())}
+                        </button>
+                      </div>
+                      <div class="p-note-bottom-row">
+                        {renderNoteCardSub(n, noteLocked())}
+                        <div class="p-clip-actions">
+                          <span class="badge">
+                            {n.blocks.length === 1 ? t("popup.pasteBtn") : t("popup.openBtn")}
+                          </span>
+                          <Show when={!noteLocked()}>{renderNoteQuickActionButtons(n)}</Show>
+                          <button
+                            type="button"
+                            class={`p-clip-action-btn ${isExp() ? "active" : ""}`}
+                            title={isExp() ? t("popup.collapseBtn") : t("popup.expandBtn")}
+                            aria-label={isExp() ? t("popup.collapseBtn") : t("popup.expandBtn")}
+                            aria-expanded={isExp()}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              toggleExpandedNote(n.id);
+                            }}
+                          >
+                            <SfIcon name={isExp() ? "arrowUp" : "chevronDown"} size={12} />
+                          </button>
+                        </div>
                       </div>
                     </div>
                     <Show when={inlineEditNoteId() === n.id}>

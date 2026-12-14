@@ -1001,8 +1001,12 @@ describe("Section 12 Verification (Multi-Theme, Folder Colors, Smart Fill, Rules
     await flushUi(60);
 
     // 1. Pinned star badge & active-site context indicator ("Bu Site") appear cleanly on matching note
+    //    and title sits on its own dedicated full-width top row above the action buttons row
     expect(host.querySelector('[data-testid="popup-note-pin-badge-note-login"]')).toBeTruthy();
     expect(host.querySelector('[data-testid="popup-note-ctx-badge-note-login"]')).toBeTruthy();
+    expect(host.querySelector(".p-note-card .p-note-top-row .p-title")).toBeTruthy();
+    expect(host.querySelector(".p-note-card .p-note-bottom-row .p-clip-actions")).toBeTruthy();
+    expect(host.querySelector(".p-note-card .p-note-top-row .p-clip-actions")).toBeNull();
 
     // 2. Sticky Open toggle prevents hide_popup on single-field paste
     const stickyBtn = host.querySelector(
