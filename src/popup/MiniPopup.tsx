@@ -1,5 +1,14 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Index,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
 import { ClipExpandBody } from "../components/ClipExpandBody";
 import { ClipThumbnail } from "../components/ClipThumbnail";
 import { ImageRedactModal } from "../components/ImageRedactModal";
@@ -254,12 +263,49 @@ export function MiniPopup() {
     el instanceof HTMLTextAreaElement ||
     el instanceof HTMLSelectElement;
 
+  const hasActiveInlineEditorOrPrompt = () =>
+    inlineEditNoteId() !== null ||
+    quickNoteOpen() ||
+    editingClipId() !== null ||
+    popupPrompt() !== null;
+
   const syncPopupInputFocusOnBlur = () => {
     setTimeout(() => {
+      if (hasActiveInlineEditorOrPrompt()) return;
       if (!isPopupTextInputEl(document.activeElement)) {
         if (inTauri) void setPopupSearchFocus(false);
       }
     }, 0);
+  };
+
+  const focusInlineTextareaAtEnd = (containerSelector: string, stillActive: () => boolean) => {
+    const applyFocus = () => {
+      if (!stillActive()) return;
+      const container = document.querySelector(containerSelector) as HTMLElement | null;
+      if (!container) return;
+      const active = document.activeElement;
+      if (active && container.contains(active) && isPopupTextInputEl(active)) return;
+      const areas = Array.from(container.querySelectorAll("textarea")) as HTMLTextAreaElement[];
+      const targetTa = areas[areas.length - 1];
+      if (!targetTa) return;
+      targetTa.focus({ preventScroll: false });
+      const end = targetTa.value.length;
+      targetTa.setSelectionRange?.(end, end);
+      targetTa.scrollTop = targetTa.scrollHeight;
+      targetTa.scrollIntoView?.({ block: "nearest" });
+    };
+    const raf =
+      typeof requestAnimationFrame === "function"
+        ? requestAnimationFrame
+        : (fn: FrameRequestCallback) => setTimeout(() => fn(0), 0);
+    raf(() => applyFocus());
+    if (inTauri) {
+      void setPopupSearchFocus(true)
+        .then(() => {
+          setTimeout(applyFocus, 25);
+        })
+        .catch(() => {});
+    }
   };
 
   const openInlineQuickNote = () => {
@@ -440,6 +486,8 @@ export function MiniPopup() {
     setQuickNotePinned(false);
     setQuickNoteLocked(false);
     setInlineEditNoteId(null);
+    setEditingClipId(null);
+    setEditingClipText("");
     setPtrDragNoteId(null);
     setPtrDragDy(0);
     setClipCtxMenu(null);
@@ -876,6 +924,10 @@ export function MiniPopup() {
         syncPopupInputFocusOnBlur();
       } else if (inlineEditNoteId()) {
         setInlineEditNoteId(null);
+        syncPopupInputFocusOnBlur();
+      } else if (editingClipId()) {
+        setEditingClipId(null);
+        setEditingClipText("");
         syncPopupInputFocusOnBlur();
       } else if (openNoteId()) {
         setOpenNoteId(null);
@@ -1372,7 +1424,10 @@ export function MiniPopup() {
     setInlineEditDomains((note.domains ?? []).join(", "));
     setInlineEditBlocks(note.blocks.map((b) => ({ ...b })));
     setInlineEditNoteId(note.id);
-    if (inTauri) void setPopupSearchFocus(true);
+    focusInlineTextareaAtEnd(
+      '[data-testid="popup-inline-edit-form"]',
+      () => inlineEditNoteId() === note.id,
+    );
   };
 
   const toggleInlineNoteEdit = (note: PopNote) => {
@@ -1482,7 +1537,10 @@ export function MiniPopup() {
     if (full === null) return;
     setEditingClipId(c.id);
     setEditingClipText(full);
-    if (inTauri) void setPopupSearchFocus(true);
+    focusInlineTextareaAtEnd(
+      '[data-testid="popup-clip-edit-form"]',
+      () => editingClipId() === c.id,
+    );
   };
 
   const saveInlineClipEdit = async (c: PopClip) => {
@@ -3062,7 +3120,7 @@ export function MiniPopup() {
           ★
         </button>
       </div>
-      <For each={inlineEditBlocks()}>
+      <Index each={inlineEditBlocks()}>
         {(blk, bIdx) => (
           <div class="popup-edit-block-box">
             <div class="popup-quick-row">
@@ -3070,15 +3128,15 @@ export function MiniPopup() {
                 class="input"
                 style={{ flex: "1.2 1 90px", height: "24px" }}
                 aria-label={t("ws.blockLabelAria")}
-                value={blk.label}
+                value={blk().label}
                 onFocus={() => {
                   if (inTauri) void setPopupSearchFocus(true);
                 }}
-                onBlur={syncPopupInputFocusOnBlur}
+                onBlur={() => syncPopupInputFocusOnBlur()}
                 onInput={(e) => {
                   const lbl = e.currentTarget.value;
                   setInlineEditBlocks((prev) =>
-                    prev.map((item, idx) => (idx === bIdx() ? { ...item, label: lbl } : item)),
+                    prev.map((item, idx) => (idx === bIdx ? { ...item, label: lbl } : item)),
                   );
                 }}
               />
@@ -3086,16 +3144,16 @@ export function MiniPopup() {
                 class="select"
                 style={{ flex: "0.9 1 78px", height: "24px" }}
                 aria-label={t("ws.blockTypeAria")}
-                value={blk.type}
+                value={blk().type}
                 onFocus={() => {
                   if (inTauri) void setPopupSearchFocus(true);
                 }}
-                onBlur={syncPopupInputFocusOnBlur}
+                onBlur={() => syncPopupInputFocusOnBlur()}
                 onChange={(e) => {
                   const nextType = e.currentTarget.value;
                   setInlineEditBlocks((prev) =>
                     prev.map((item, idx) =>
-                      idx === bIdx()
+                      idx === bIdx
                         ? { ...item, type: nextType, locked: item.locked || nextType === "secret" }
                         : item,
                     ),
@@ -3108,18 +3166,18 @@ export function MiniPopup() {
               </select>
               <button
                 type="button"
-                class={`btn xs ${blk.locked || blk.type === "secret" ? "primary" : ""}`}
+                class={`btn xs ${blk().locked || blk().type === "secret" ? "primary" : ""}`}
                 title={
-                  blk.locked || blk.type === "secret" ? t("ws.blockSecret") : t("ws.blockOpen")
+                  blk().locked || blk().type === "secret" ? t("ws.blockSecret") : t("ws.blockOpen")
                 }
                 aria-label={
-                  blk.locked || blk.type === "secret" ? t("ws.blockSecret") : t("ws.blockOpen")
+                  blk().locked || blk().type === "secret" ? t("ws.blockSecret") : t("ws.blockOpen")
                 }
-                aria-pressed={blk.locked || blk.type === "secret"}
+                aria-pressed={blk().locked || blk().type === "secret"}
                 onClick={() =>
                   setInlineEditBlocks((prev) =>
                     prev.map((item, idx) =>
-                      idx === bIdx() ? { ...item, locked: !item.locked } : item,
+                      idx === bIdx ? { ...item, locked: !item.locked } : item,
                     ),
                   )
                 }
@@ -3133,7 +3191,7 @@ export function MiniPopup() {
                   aria-label={t("ws.deleteBlock")}
                   title={t("ws.deleteBlock")}
                   onClick={() =>
-                    setInlineEditBlocks((prev) => prev.filter((_, idx) => idx !== bIdx()))
+                    setInlineEditBlocks((prev) => prev.filter((_, idx) => idx !== bIdx))
                   }
                 >
                   <SfIcon name="closeX" size={11} />
@@ -3144,15 +3202,15 @@ export function MiniPopup() {
               class="textarea"
               rows={2}
               style={{ "font-size": "11.5px" }}
-              value={blk.value}
+              value={blk().value}
               onFocus={() => {
                 if (inTauri) void setPopupSearchFocus(true);
               }}
-              onBlur={syncPopupInputFocusOnBlur}
+              onBlur={() => syncPopupInputFocusOnBlur()}
               onInput={(e) => {
                 const val = e.currentTarget.value;
                 setInlineEditBlocks((prev) =>
-                  prev.map((item, idx) => (idx === bIdx() ? { ...item, value: val } : item)),
+                  prev.map((item, idx) => (idx === bIdx ? { ...item, value: val } : item)),
                 );
               }}
               onKeyDown={(e) => {
@@ -3164,7 +3222,7 @@ export function MiniPopup() {
             />
           </div>
         )}
-      </For>
+      </Index>
       <div class="popup-quick-row">
         <input
           class="input"

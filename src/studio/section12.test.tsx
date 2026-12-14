@@ -950,18 +950,53 @@ describe("Section 12 Verification (Multi-Theme, Folder Colors, Smart Fill, Rules
     ) as HTMLButtonElement[];
     catChips[0].click();
     await flushUi(25);
+    const callsBeforeEdit = mock.calls.length;
     const cardEditBtn = host.querySelector(
       '[data-testid="popup-note-card-edit-note-login"]',
     ) as HTMLButtonElement;
     expect(cardEditBtn).toBeTruthy();
     cardEditBtn.click();
-    await flushUi(20);
+    await flushUi(50);
 
+    // Inline Edit focuses the last block textarea with caret placed at the very end
+    const initialAreas = Array.from(
+      host.querySelectorAll('[data-testid="popup-inline-edit-form"] textarea'),
+    ) as HTMLTextAreaElement[];
+    const tailArea = initialAreas[initialAreas.length - 1];
+    expect(tailArea).toBeTruthy();
+    expect(document.activeElement).toBe(tailArea);
+    expect(tailArea.selectionStart).toBe(tailArea.value.length);
+    expect(tailArea.selectionEnd).toBe(tailArea.value.length);
+
+    // Typing sequential characters preserves the exact DOM textarea node and keeps focus inside popup
+    for (const typed of [
+      `${tailArea.value}\nÖ`,
+      `${tailArea.value}\nÖn`,
+      `${tailArea.value}\nÖnemli not: `,
+    ]) {
+      tailArea.value = typed;
+      tailArea.dispatchEvent(new Event("input", { bubbles: true }));
+      await flushUi(10);
+      const currentTail = Array.from(
+        host.querySelectorAll('[data-testid="popup-inline-edit-form"] textarea'),
+      ).pop();
+      expect(currentTail).toBe(tailArea);
+      expect(document.activeElement).toBe(tailArea);
+    }
+
+    // Transient blur (e.g. clicking Pin or changing folder) does NOT drop focus mode before saving
+    (host.querySelector('[data-testid="popup-inline-edit-pin"]') as HTMLButtonElement).click();
     const editFolder = host.querySelector(
       '[data-testid="popup-inline-edit-folder"]',
     ) as HTMLSelectElement;
     editFolder.value = "fld-dev";
     editFolder.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(
+      mock.calls
+        .slice(callsBeforeEdit)
+        .some((c) => c.cmd === "set_popup_search_focus" && c.args?.enabled === false),
+    ).toBe(false);
+
     (
       host.querySelector('[data-testid="popup-inline-edit-add-block"]') as HTMLButtonElement
     ).click();
@@ -974,6 +1009,12 @@ describe("Section 12 Verification (Multi-Theme, Folder Colors, Smart Fill, Rules
     editTextareas[2].dispatchEvent(new Event("input", { bubbles: true }));
     (host.querySelector('[data-testid="popup-inline-edit-save"]') as HTMLButtonElement).click();
     await flushUi(35);
+
+    expect(
+      mock.calls
+        .slice(callsBeforeEdit)
+        .some((c) => c.cmd === "set_popup_search_focus" && c.args?.enabled === false),
+    ).toBe(true);
 
     expect(
       mock.calls.some(

@@ -1,6 +1,6 @@
 [package]
 name = "panom-windows"
-version = "0.1.1"
+version = "0.1.2"
 description = "ClipKeep — Local-first encrypted Windows clipboard manager, notes vault, offline OCR & smart paste studio"
 authors = ["ClipKeep Contributors"]
 license = "GPL-3.0-only"
