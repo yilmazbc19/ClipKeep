@@ -95,8 +95,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib -- --test-threads=1
 # Build NSIS installer (.exe)
 pnpm tauri build --bundles nsis
 
-# Or build portable executable into Panom-Portable/
-.\derle.bat
+# Or build standalone portable executable
+pnpm tauri build --no-bundle
 ```
 
 ---

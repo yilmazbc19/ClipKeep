@@ -2,7 +2,10 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $exePath = Join-Path $root "panom-windows.exe"
 if (-not (Test-Path $exePath)) {
-  throw "panom-windows.exe bulunamadi. Once derle.bat --no-pause calistirin."
+  $exePath = Join-Path $root "src-tauri\target\release\panom-windows.exe"
+}
+if (-not (Test-Path $exePath)) {
+  throw "panom-windows.exe bulunamadi. Once 'pnpm tauri build --no-bundle' calistirin."
 }
 $outDir = Join-Path $root "dist-release"
 $stageDir = Join-Path $outDir "panom-windows-portable"
