@@ -937,6 +937,7 @@ export const it: LocaleDictionary = {
   "popup.emptyFilteredNotes": "Nessuna nota in questo filtro",
   "popup.footerPrivacyToggle": "Sfocatura privacy (Alt+B)",
   "popup.duplicateSuffix": "(Copia)",
-  "popup.kbdHintLeft": "↑↓ Muovi · ←→ Categoria · ↵ Incolla · 1–9 Rapido",
-  "popup.kbdHintRight": "/ Cerca · Space Anteprima · Alt+↵ Tutto",
+  "popup.kbdHintLeft": "↑↓ Muov · ←→ Cat · Tab App · ↵ Incol",
+  "popup.kbdHintRight": "Ctrl+C Cop · / Cerc · Space Antep",
+  "popup.lastUsedBadge": "Ultimo",
 };

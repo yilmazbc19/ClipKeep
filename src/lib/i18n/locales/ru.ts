@@ -936,6 +936,7 @@ export const ru: LocaleDictionary = {
   "popup.emptyFilteredNotes": "Нет заметок по фильтру",
   "popup.footerPrivacyToggle": "Размытие конфиденциальности (Alt+B)",
   "popup.duplicateSuffix": "(Копия)",
-  "popup.kbdHintLeft": "↑↓ Навигация · ←→ Категория · ↵ Вставить · 1–9 Быстро",
-  "popup.kbdHintRight": "/ Поиск · Space Просмотр · Alt+↵ Все",
+  "popup.kbdHintLeft": "↑↓ Нав · ←→ Кат · Tab Буфер · ↵ Вст",
+  "popup.kbdHintRight": "Ctrl+C Коп · / Поиск · Space Просм",
+  "popup.lastUsedBadge": "Посл.",
 };

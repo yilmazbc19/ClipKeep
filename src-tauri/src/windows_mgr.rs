@@ -328,6 +328,12 @@ fn arm_popup_keyboard_handler(app: &AppHandle, state: &AppState) {
                 | PopupKeyAction::ArrowDown
                 | PopupKeyAction::PrevCategory
                 | PopupKeyAction::NextCategory
+                | PopupKeyAction::SwitchTab
+                | PopupKeyAction::CopySelected
+                | PopupKeyAction::QuickEditSelected
+                | PopupKeyAction::JumpCategory { .. }
+                | PopupKeyAction::ShiftArrowUp
+                | PopupKeyAction::ShiftArrowDown
                 | PopupKeyAction::Home
                 | PopupKeyAction::End
                 | PopupKeyAction::Back
@@ -344,26 +350,35 @@ fn arm_popup_keyboard_handler(app: &AppHandle, state: &AppState) {
                         action: &'static str,
                         plain_text_only: bool,
                         with_enter: bool,
+                        slot_index: Option<usize>,
                     }
-                    let (act, plain, enter) = match action {
-                        PopupKeyAction::ArrowUp => ("arrowUp", false, false),
-                        PopupKeyAction::ArrowDown => ("arrowDown", false, false),
-                        PopupKeyAction::PrevCategory => ("prevCategory", false, false),
-                        PopupKeyAction::NextCategory => ("nextCategory", false, false),
-                        PopupKeyAction::Home => ("home", false, false),
-                        PopupKeyAction::End => ("end", false, false),
-                        PopupKeyAction::Back => ("back", false, false),
-                        PopupKeyAction::TogglePeek => ("togglePeek", false, false),
-                        PopupKeyAction::TogglePinSelected => ("togglePin", false, false),
-                        PopupKeyAction::TrashSelected => ("trash", false, false),
-                        PopupKeyAction::SaveClipAsNote => ("saveNote", false, false),
-                        PopupKeyAction::PasteAllBlocks => ("pasteAll", false, false),
-                        PopupKeyAction::StartTabChain => ("tabChain", false, false),
+                    let (act, plain, enter, slot) = match action {
+                        PopupKeyAction::ArrowUp => ("arrowUp", false, false, None),
+                        PopupKeyAction::ArrowDown => ("arrowDown", false, false, None),
+                        PopupKeyAction::ShiftArrowUp => ("shiftArrowUp", false, false, None),
+                        PopupKeyAction::ShiftArrowDown => ("shiftArrowDown", false, false, None),
+                        PopupKeyAction::PrevCategory => ("prevCategory", false, false, None),
+                        PopupKeyAction::NextCategory => ("nextCategory", false, false, None),
+                        PopupKeyAction::SwitchTab => ("switchTab", false, false, None),
+                        PopupKeyAction::CopySelected => ("copySelected", false, false, None),
+                        PopupKeyAction::QuickEditSelected => ("quickEdit", false, false, None),
+                        PopupKeyAction::JumpCategory { index } => {
+                            ("jumpCategory", false, false, Some(index))
+                        }
+                        PopupKeyAction::Home => ("home", false, false, None),
+                        PopupKeyAction::End => ("end", false, false, None),
+                        PopupKeyAction::Back => ("back", false, false, None),
+                        PopupKeyAction::TogglePeek => ("togglePeek", false, false, None),
+                        PopupKeyAction::TogglePinSelected => ("togglePin", false, false, None),
+                        PopupKeyAction::TrashSelected => ("trash", false, false, None),
+                        PopupKeyAction::SaveClipAsNote => ("saveNote", false, false, None),
+                        PopupKeyAction::PasteAllBlocks => ("pasteAll", false, false, None),
+                        PopupKeyAction::StartTabChain => ("tabChain", false, false, None),
                         PopupKeyAction::Confirm {
                             plain_text_only,
                             with_enter,
-                        } => ("confirm", plain_text_only, with_enter),
-                        _ => ("", false, false),
+                        } => ("confirm", plain_text_only, with_enter, None),
+                        _ => ("", false, false, None),
                     };
                     if !act.is_empty() && !h.webview_windows().is_empty() {
                         let _ = h.emit_to(
@@ -373,6 +388,7 @@ fn arm_popup_keyboard_handler(app: &AppHandle, state: &AppState) {
                                 action: act,
                                 plain_text_only: plain,
                                 with_enter: enter,
+                                slot_index: slot,
                             },
                         );
                     }
@@ -758,6 +774,12 @@ fn arm_snippet_picker_kbd(app: &AppHandle, state: &AppState) {
                 PopupKeyAction::FocusSearch
                 | PopupKeyAction::PrevCategory
                 | PopupKeyAction::NextCategory
+                | PopupKeyAction::SwitchTab
+                | PopupKeyAction::CopySelected
+                | PopupKeyAction::QuickEditSelected
+                | PopupKeyAction::JumpCategory { .. }
+                | PopupKeyAction::ShiftArrowUp
+                | PopupKeyAction::ShiftArrowDown
                 | PopupKeyAction::Home
                 | PopupKeyAction::End
                 | PopupKeyAction::Back

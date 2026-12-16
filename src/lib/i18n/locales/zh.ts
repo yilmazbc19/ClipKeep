@@ -929,6 +929,7 @@ export const zh: LocaleDictionary = {
   "popup.emptyFilteredNotes": "此筛选条件下没有笔记",
   "popup.footerPrivacyToggle": "隐私模糊 (Alt+B)",
   "popup.duplicateSuffix": "(副本)",
-  "popup.kbdHintLeft": "↑↓ 移动 · ←→ 分类 · ↵ 粘贴 · 1–9 快捷",
-  "popup.kbdHintRight": "/ 搜索 · Space 预览 · Alt+↵ 全部",
+  "popup.kbdHintLeft": "↑↓ 移动 · ←→ 分类 · Tab 剪贴 · ↵ 粘贴",
+  "popup.kbdHintRight": "Ctrl+C 复制 · / 搜索 · Space 预览",
+  "popup.lastUsedBadge": "最近",
 };

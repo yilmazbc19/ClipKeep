@@ -952,6 +952,7 @@ export const tr: LocaleDictionary = {
   "popup.emptyFilteredNotes": "Bu filtrede not yok",
   "popup.footerPrivacyToggle": "Gizlilik Bulanıklığı (Alt+B)",
   "popup.duplicateSuffix": "(Kopya)",
-  "popup.kbdHintLeft": "↑↓ Gez · ←→ Kategori · ↵ Yapıştır · 1–9 Hızlı",
-  "popup.kbdHintRight": "/ Ara · Space Önizle · Alt+↵ Tümü",
+  "popup.kbdHintLeft": "↑↓ Gez · ←→ Kat · Tab Pano · ↵ Yapıştır",
+  "popup.kbdHintRight": "Ctrl+C Kopyala · / Ara · Space Önizle",
+  "popup.lastUsedBadge": "Son",
 };

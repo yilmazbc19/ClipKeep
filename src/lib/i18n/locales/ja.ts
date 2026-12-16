@@ -936,6 +936,7 @@ export const ja: LocaleDictionary = {
   "popup.emptyFilteredNotes": "一致するノートがありません",
   "popup.footerPrivacyToggle": "プライバシーぼかし (Alt+B)",
   "popup.duplicateSuffix": "(コピー)",
-  "popup.kbdHintLeft": "↑↓ 移動 · ←→ カテゴリ · ↵ 貼付 · 1–9 クイック",
-  "popup.kbdHintRight": "/ 検索 · Space プレビュー · Alt+↵ すべて",
+  "popup.kbdHintLeft": "↑↓ 移動 · ←→ 分類 · Tab 履歴 · ↵ 貼付",
+  "popup.kbdHintRight": "Ctrl+C コピー · / 検索 · Space プレビュー",
+  "popup.lastUsedBadge": "直近",
 };

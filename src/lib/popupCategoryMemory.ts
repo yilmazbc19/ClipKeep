@@ -7,6 +7,7 @@ export interface CategoryMemoryState {
   lastCategoryId: string | null;
   lastUsedAt: number;
   scores: Record<string, CategoryFrecencyEntry>;
+  lastNoteByCategory?: Record<string, string>;
 }
 
 const STORAGE_KEY_PREFIX = "panom_popup_cat_frecency_v1";
@@ -31,6 +32,7 @@ function emptyState(): CategoryMemoryState {
     lastCategoryId: null,
     lastUsedAt: 0,
     scores: {},
+    lastNoteByCategory: {},
   };
 }
 
@@ -46,6 +48,10 @@ export function loadCategoryMemory(): CategoryMemoryState {
       scores:
         parsed.scores && typeof parsed.scores === "object"
           ? (parsed.scores as Record<string, CategoryFrecencyEntry>)
+          : {},
+      lastNoteByCategory:
+        parsed.lastNoteByCategory && typeof parsed.lastNoteByCategory === "object"
+          ? (parsed.lastNoteByCategory as Record<string, string>)
           : {},
     };
   } catch {
@@ -82,6 +88,48 @@ export function recordCategoryUse(catId: string, weight = 1.0, nowMs = Date.now(
     updatedAt: nowMs,
   };
   saveCategoryMemory(state);
+}
+
+/**
+ * Records that a specific note was pasted/used in a category,
+ * updating both category frecency and the last-used note for that category.
+ */
+export function recordNoteUse(
+  catId: string,
+  noteId: string,
+  weight = 1.0,
+  nowMs = Date.now(),
+): void {
+  if (!catId || catId === "pano" || !noteId) return;
+  const state = loadCategoryMemory();
+  const decayed = decayScore(state.scores[catId], nowMs);
+  state.lastCategoryId = catId;
+  state.lastUsedAt = nowMs;
+  state.scores[catId] = {
+    score: decayed + Math.max(0.05, weight),
+    updatedAt: nowMs,
+  };
+  state.lastNoteByCategory = {
+    ...(state.lastNoteByCategory ?? {}),
+    [catId]: noteId,
+  };
+  saveCategoryMemory(state);
+}
+
+export function getLastUsedNoteId(catId: string): string | null {
+  if (!catId || catId === "pano") return null;
+  return loadCategoryMemory().lastNoteByCategory?.[catId] ?? null;
+}
+
+/**
+ * Returns the index of the last pasted/used note in the given category,
+ * or 0 if no valid match is found.
+ */
+export function pickInitialNoteIndex(catId: string, notes: readonly { id: string }[]): number {
+  const lastNoteId = getLastUsedNoteId(catId);
+  if (!lastNoteId || notes.length === 0) return 0;
+  const idx = notes.findIndex((n) => n.id === lastNoteId);
+  return Math.max(idx, 0);
 }
 
 /**

@@ -981,6 +981,7 @@ export const TRANSLATION_KEYS = [
   "popup.duplicateSuffix",
   "popup.kbdHintLeft",
   "popup.kbdHintRight",
+  "popup.lastUsedBadge",
 ] as const;
 
 export type TranslationKey = (typeof TRANSLATION_KEYS)[number];

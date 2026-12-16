@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   pickInitialCategoryId,
+  pickInitialNoteIndex,
   recordCategoryUse,
+  recordNoteUse,
   setActiveCategoryMemoryProfile,
   sortNotesByContextAndPin,
 } from "./popupCategoryMemory";
@@ -58,6 +60,21 @@ describe("popupCategoryMemory", () => {
     expect(pickInitialCategoryId(cats, t0 + 2_000)).toBe("personal");
     setActiveCategoryMemoryProfile("profile-a");
     expect(pickInitialCategoryId(cats, t0 + 2_000)).toBe("work");
+  });
+
+  it("remembers the last pasted note index per category and falls back to 0 when missing", () => {
+    const notes = [{ id: "n1" }, { id: "n2" }, { id: "n3" }];
+    expect(pickInitialNoteIndex("work", notes)).toBe(0);
+
+    recordNoteUse("work", "n3");
+    expect(pickInitialNoteIndex("work", notes)).toBe(2);
+
+    // Falls back to 0 if that note was deleted or filtered out
+    expect(pickInitialNoteIndex("work", [{ id: "n1" }, { id: "n2" }])).toBe(0);
+
+    // Never applies to "pano"
+    recordNoteUse("pano", "n2");
+    expect(pickInitialNoteIndex("pano", notes)).toBe(0);
   });
 
   it("sorts notes by context match first, then pinned, preserving relative order", () => {

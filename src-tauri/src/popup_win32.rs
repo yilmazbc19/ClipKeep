@@ -150,6 +150,14 @@ pub enum PopupKeyAction {
     ArrowDown,
     PrevCategory,
     NextCategory,
+    SwitchTab,
+    CopySelected,
+    QuickEditSelected,
+    JumpCategory {
+        index: usize,
+    },
+    ShiftArrowUp,
+    ShiftArrowDown,
     Home,
     End,
     Back,
@@ -227,8 +235,11 @@ pub fn classify_picker_key_with_mods(
         return None;
     }
     match vk {
+        0x26 if shift_held => Some(PopupKeyAction::ShiftArrowUp),
+        0x28 if shift_held => Some(PopupKeyAction::ShiftArrowDown),
         0x26 => Some(PopupKeyAction::ArrowUp),
         0x28 => Some(PopupKeyAction::ArrowDown),
+        0x71 if !shift_held => Some(PopupKeyAction::QuickEditSelected),
         0x0D => Some(PopupKeyAction::Confirm {
             plain_text_only: shift_held,
             with_enter: false,
@@ -260,6 +271,13 @@ pub fn classify_popup_key_with_mods(
     if vk == 0x0D && alt_held && !ctrl_held && !shift_held && !win_held && !search_focus_active {
         return Some(PopupKeyAction::PasteAllBlocks);
     }
+    if alt_held && !ctrl_held && !shift_held && !win_held && !search_focus_active {
+        if let Some(PopupKeyAction::PasteSlot { slot_index, .. }) =
+            classify_slot_key(vk, false, false)
+        {
+            return Some(PopupKeyAction::JumpCategory { index: slot_index });
+        }
+    }
     if alt_held || win_held {
         return None;
     }
@@ -279,16 +297,23 @@ pub fn classify_popup_key_with_mods(
         if !search_focus_active && !shift_held && (vk == 0x53 || vk == 0x4E) {
             return Some(PopupKeyAction::SaveClipAsNote);
         }
+        if !search_focus_active && !shift_held && vk == 0x43 {
+            return Some(PopupKeyAction::CopySelected);
+        }
         return None;
     }
     if search_focus_active {
         return None;
     }
     match vk {
+        0x26 if shift_held => Some(PopupKeyAction::ShiftArrowUp),
+        0x28 if shift_held => Some(PopupKeyAction::ShiftArrowDown),
         0x26 => Some(PopupKeyAction::ArrowUp),
         0x28 => Some(PopupKeyAction::ArrowDown),
+        0x71 if !shift_held => Some(PopupKeyAction::QuickEditSelected),
         0x25 => Some(PopupKeyAction::PrevCategory),
         0x27 => Some(PopupKeyAction::NextCategory),
+        0x09 if !shift_held => Some(PopupKeyAction::SwitchTab),
         0x24 => Some(PopupKeyAction::Home),
         0x23 => Some(PopupKeyAction::End),
         0x08 => Some(PopupKeyAction::Back),
@@ -1813,6 +1838,30 @@ mod tests {
         assert_eq!(
             classify_popup_key_with_mods(0x53, false, true, false, false, false),
             Some(PopupKeyAction::SaveClipAsNote)
+        );
+        assert_eq!(
+            classify_popup_key_with_mods(0x43, false, true, false, false, false),
+            Some(PopupKeyAction::CopySelected)
+        );
+        assert_eq!(
+            classify_popup_key_with_mods(0x09, false, false, false, false, false),
+            Some(PopupKeyAction::SwitchTab)
+        );
+        assert_eq!(
+            classify_popup_key_with_mods(0x71, false, false, false, false, false),
+            Some(PopupKeyAction::QuickEditSelected)
+        );
+        assert_eq!(
+            classify_popup_key_with_mods(0x32, false, false, true, false, false),
+            Some(PopupKeyAction::JumpCategory { index: 1 })
+        );
+        assert_eq!(
+            classify_popup_key_with_mods(0x28, true, false, false, false, false),
+            Some(PopupKeyAction::ShiftArrowDown)
+        );
+        assert_eq!(
+            classify_popup_key_with_mods(0x26, true, false, false, false, false),
+            Some(PopupKeyAction::ShiftArrowUp)
         );
         assert_eq!(
             classify_popup_key_with_mods(0x0D, false, false, true, false, false),

@@ -946,6 +946,7 @@ export const de: LocaleDictionary = {
   "popup.emptyFilteredNotes": "Keine Notizen in diesem Filter",
   "popup.footerPrivacyToggle": "Datenschutzunschärfe (Alt+B)",
   "popup.duplicateSuffix": "(Kopie)",
-  "popup.kbdHintLeft": "↑↓ Navigieren · ←→ Kategorie · ↵ Einfügen · 1–9 Schnell",
-  "popup.kbdHintRight": "/ Suchen · Space Vorschau · Alt+↵ Alle",
+  "popup.kbdHintLeft": "↑↓ Nav · ←→ Kat · Tab Zwi · ↵ Einf",
+  "popup.kbdHintRight": "Ctrl+C Kop · / Such · Space Vorschau",
+  "popup.lastUsedBadge": "Zuletzt",
 };

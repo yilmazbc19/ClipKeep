@@ -109,8 +109,11 @@ import {
   tableToJsonAndSql,
 } from "../lib/panomEngines";
 import {
+  getLastUsedNoteId,
   pickInitialCategoryId,
+  pickInitialNoteIndex,
   recordCategoryUse,
+  recordNoteUse,
   setActiveCategoryMemoryProfile,
   sortNotesByContextAndPin,
 } from "../lib/popupCategoryMemory";
@@ -336,6 +339,8 @@ export function MiniPopup() {
   };
 
   const [selectedIdx, setSelectedIdx] = createSignal(0);
+  const [kbdMultiIds, setKbdMultiIds] = createSignal<string[]>([]);
+  const [lastUsedNoteId, setLastUsedNoteId] = createSignal<string | null>(null);
   const [storageMaxItems, setStorageMaxItems] = createSignal(100);
   const [popupTotalClips, setPopupTotalClips] = createSignal<number | null>(null);
   const [visiblePopupLimit, setVisiblePopupLimit] = createSignal(60);
@@ -505,9 +510,12 @@ export function MiniPopup() {
     setExpandedClipIds({});
     setResolvedClipTexts({});
     setOpenNoteId(null);
-    setSelectedIdx(0);
-    setActiveCatId(pickInitialCategoryId(categories()));
-    scrollActiveCategoryIntoView();
+    setKbdMultiIds([]);
+    userMovedSelection = false;
+    preSearchCaptured = false;
+    preSearchSelectedNoteId = null;
+    preSearchSelectedIdx = 0;
+    applyInitialCategoryAndNoteFocus();
     if (popupPrompt()) {
       setPopupPrompt(null);
       void setPopupSearchFocus(false);
@@ -527,10 +535,62 @@ export function MiniPopup() {
   let unlockInputRef: HTMLInputElement | undefined;
   let lastBackendFolders: FolderRecord[] = [];
   let lastBackendClips: DecryptedClipSummary[] = [];
+  let userMovedSelection = false;
+  let preSearchCaptured = false;
+  let preSearchSelectedNoteId: string | null = null;
+  let preSearchSelectedIdx = 0;
   const cachedNoteBlocks = new Map<
     string,
     { updatedAt: number; isLocked: boolean; blocks: PopBlock[] }
   >();
+
+  const scrollSelectedIntoView = () => {
+    setTimeout(
+      () => document.querySelector(".kbd-selected")?.scrollIntoView?.({ block: "nearest" }),
+      0,
+    );
+  };
+
+  const capturePreSearchSelection = () => {
+    if (preSearchCaptured || searchQuery().trim().length > 0) return;
+    preSearchCaptured = true;
+    preSearchSelectedIdx = selectedIdx();
+    preSearchSelectedNoteId =
+      activeCatId() !== "pano" && !openNoteId()
+        ? (visibleCatNotes()[preSearchSelectedIdx]?.id ?? null)
+        : null;
+  };
+
+  const restorePreSearchSelection = () => {
+    if (!preSearchCaptured) return;
+    preSearchCaptured = false;
+    const targetId = preSearchSelectedNoteId;
+    const fallbackIdx = preSearchSelectedIdx;
+    preSearchSelectedNoteId = null;
+    preSearchSelectedIdx = 0;
+    if (targetId && activeCatId() !== "pano") {
+      const idx = visibleCatNotes().findIndex((n) => n.id === targetId);
+      if (idx >= 0) {
+        setSelectedIdx(idx);
+        scrollSelectedIntoView();
+        return;
+      }
+    }
+    const count = visibleNavCount();
+    if (count > 0) {
+      setSelectedIdx(Math.min(fallbackIdx, count - 1));
+      scrollSelectedIntoView();
+    }
+  };
+
+  const applyInitialCategoryAndNoteFocus = () => {
+    const nextCat = pickInitialCategoryId(categories());
+    setActiveCatId(nextCat);
+    setLastUsedNoteId(getLastUsedNoteId(nextCat));
+    setSelectedIdx(nextCat === "pano" ? 0 : pickInitialNoteIndex(nextCat, visibleCatNotes()));
+    scrollActiveCategoryIntoView();
+    scrollSelectedIntoView();
+  };
 
   const openUnlockModalForNote = (n: PopNote) => {
     setUnlockPin("");
@@ -802,6 +862,11 @@ export function MiniPopup() {
         }),
       );
       setNotes(mappedNotes);
+      setLastUsedNoteId(getLastUsedNoteId(activeCatId()));
+      if (!userMovedSelection && !openNoteId() && !isSearchActive() && activeCatId() !== "pano") {
+        setSelectedIdx(pickInitialNoteIndex(activeCatId(), visibleCatNotes()));
+        scrollSelectedIntoView();
+      }
     } catch {
       // ignore transient IPC error during popup open
     }
@@ -876,8 +941,14 @@ export function MiniPopup() {
           action:
             | "arrowUp"
             | "arrowDown"
+            | "shiftArrowUp"
+            | "shiftArrowDown"
             | "prevCategory"
             | "nextCategory"
+            | "switchTab"
+            | "copySelected"
+            | "quickEdit"
+            | "jumpCategory"
             | "home"
             | "end"
             | "back"
@@ -890,12 +961,14 @@ export function MiniPopup() {
             | "confirm";
           plainTextOnly?: boolean;
           withEnter?: boolean;
+          slotIndex?: number;
         }>("panom://popup-nav-key", (ev) => {
           const p = ev.payload;
           if (!p) return;
           handlePopupNavAction(p.action, {
             plainTextOnly: Boolean(p.plainTextOnly),
             autoEnter: Boolean(p.withEnter),
+            slotIndex: p.slotIndex,
           });
         }),
         listen<{ config?: { maxHistoryItems?: number }; clipboardCount?: number } | null>(
@@ -994,12 +1067,15 @@ export function MiniPopup() {
         setEditingClipId(null);
         setEditingClipText("");
         syncPopupInputFocusOnBlur();
+      } else if (kbdMultiIds().length > 0) {
+        setKbdMultiIds([]);
       } else if (openNoteId()) {
         setOpenNoteId(null);
       } else if (searchQuery().trim().length > 0 || document.activeElement === searchInputRef) {
         setSearchQuery("");
         searchInputRef?.blur();
         popupBodyRef?.focus({ preventScroll: true });
+        restorePreSearchSelection();
       } else {
         hidePopupAndClear();
       }
@@ -1013,8 +1089,11 @@ export function MiniPopup() {
       const nextId = order[nextIdx];
       if (!nextId) return;
       setOpenNoteId(null);
+      setKbdMultiIds([]);
       if (noteFilter() !== "all") setNoteFilter("all");
+      userMovedSelection = true;
       setActiveCatId(nextId);
+      setLastUsedNoteId(getLastUsedNoteId(nextId));
       setSelectedIdx(0);
       recordCategoryUse(nextId, 0.25);
       scrollActiveCategoryIntoView();
@@ -1046,12 +1125,84 @@ export function MiniPopup() {
       return null;
     };
 
+    const getNavItemIdAt = (idx: number): string | null => {
+      if (openNoteObj()) return null;
+      if (isSearchActive()) {
+        const m = searchMatches()[idx];
+        return m ? m.item.id : null;
+      }
+      if (activeCatId() === "pano") {
+        return clipFilter() === "totp"
+          ? (totps()[idx]?.id ?? null)
+          : (renderedVisibleClips()[idx]?.id ?? null);
+      }
+      return visibleCatNotes()[idx]?.id ?? null;
+    };
+
+    const extendKbdMultiSelection = (delta: 1 | -1, count: number) => {
+      if (count <= 0 || openNoteObj()) return;
+      const curId = getNavItemIdAt(selectedIdx());
+      const nextIdx = (selectedIdx() + delta + count) % count;
+      const nextId = getNavItemIdAt(nextIdx);
+      setKbdMultiIds((prev) => {
+        const s = new Set(prev);
+        if (curId) s.add(curId);
+        if (nextId) s.add(nextId);
+        return Array.from(s);
+      });
+      userMovedSelection = true;
+      setSelectedIdx(nextIdx);
+      scrollSelectedIntoView();
+    };
+
+    const triggerKbdMultiPaste = async (opts?: {
+      plainTextOnly?: boolean;
+      autoEnter?: boolean;
+    }): Promise<boolean> => {
+      const ids = kbdMultiIds();
+      if (ids.length <= 1 || openNoteObj()) return false;
+      const idSet = new Set(ids);
+      const parts: string[] = [];
+      let hasSecret = false;
+      if (activeCatId() === "pano" && !isSearchActive()) {
+        for (const c of renderedVisibleClips()) {
+          if (!idSet.has(c.id)) continue;
+          if (c.isLocked && !vaultUnlocked()) continue;
+          if (c.sensitivity !== "normal") hasSecret = true;
+          if (c.content) parts.push(c.content);
+        }
+      } else {
+        const pool = isSearchActive()
+          ? searchMatches()
+              .filter((m): m is { kind: "note"; item: PopNote } => m.kind === "note")
+              .map((m) => m.item)
+          : visibleCatNotes();
+        for (const n of pool) {
+          if (!idSet.has(n.id) || isPopNoteLocked(n)) continue;
+          const readable = n.blocks.filter((b) => canReadPopBlock(n, b));
+          if (readable.some((b) => b.locked || b.type === "secret")) hasSecret = true;
+          const txt = readable.map((b) => b.value).join("\n");
+          if (txt) parts.push(txt);
+        }
+      }
+      if (parts.length === 0) return false;
+      setKbdMultiIds([]);
+      await pasteIntoTarget(parts.join("\n"), hasSecret, undefined, undefined, opts);
+      return true;
+    };
+
     const handlePopupNavAction = (
       action:
         | "arrowUp"
         | "arrowDown"
+        | "shiftArrowUp"
+        | "shiftArrowDown"
         | "prevCategory"
         | "nextCategory"
+        | "switchTab"
+        | "copySelected"
+        | "quickEdit"
+        | "jumpCategory"
         | "home"
         | "end"
         | "back"
@@ -1062,7 +1213,7 @@ export function MiniPopup() {
         | "pasteAll"
         | "tabChain"
         | "confirm",
-      opts?: { plainTextOnly?: boolean; autoEnter?: boolean },
+      opts?: { plainTextOnly?: boolean; autoEnter?: boolean; slotIndex?: number },
     ) => {
       if (action === "back") {
         handleBackNavigation();
@@ -1075,6 +1226,92 @@ export function MiniPopup() {
       }
       if (action === "nextCategory") {
         switchCategory(1);
+        return;
+      }
+      if (action === "jumpCategory") {
+        const idx = opts?.slotIndex ?? -1;
+        const target = categories()[idx];
+        if (!target) return;
+        userMovedSelection = true;
+        setOpenNoteId(null);
+        setKbdMultiIds([]);
+        if (noteFilter() !== "all") setNoteFilter("all");
+        setActiveCatId(target.id);
+        setLastUsedNoteId(getLastUsedNoteId(target.id));
+        setSelectedIdx(pickInitialNoteIndex(target.id, visibleCatNotes()));
+        recordCategoryUse(target.id, 0.25);
+        scrollActiveCategoryIntoView();
+        scrollSelectedIntoView();
+        return;
+      }
+      if (action === "quickEdit") {
+        if (openNoteObj()) return;
+        const n = getSelectedNote();
+        if (n) {
+          toggleInlineNoteEdit(n);
+          return;
+        }
+        const c = getSelectedClip();
+        if (c) void startInlineClipEdit(c);
+        return;
+      }
+      if (action === "switchTab") {
+        userMovedSelection = true;
+        setOpenNoteId(null);
+        setKbdMultiIds([]);
+        if (noteFilter() !== "all") setNoteFilter("all");
+        if (activeCatId() === "pano") {
+          const preferred = pickInitialCategoryId(categories());
+          const nextCat = preferred === "pano" ? (categories()[0]?.id ?? "") : preferred;
+          setActiveCatId(nextCat);
+          setLastUsedNoteId(getLastUsedNoteId(nextCat));
+          setSelectedIdx(pickInitialNoteIndex(nextCat, visibleCatNotes()));
+        } else {
+          setActiveCatId("pano");
+          setLastUsedNoteId(null);
+          setSelectedIdx(0);
+        }
+        scrollActiveCategoryIntoView();
+        scrollSelectedIntoView();
+        return;
+      }
+      if (action === "copySelected") {
+        const on = openNoteObj();
+        if (on) {
+          const blk = on.blocks[selectedIdx()];
+          if (blk) {
+            if (!canReadPopBlock(on, blk)) {
+              openUnlockModalForNote(on);
+            } else {
+              void copyTextOnlyToClipboard(blk.value, blk.locked || blk.type === "secret");
+            }
+          }
+          return;
+        }
+        if (isSearchActive()) {
+          const m = searchMatches()[selectedIdx()];
+          if (!m) return;
+          if (m.kind === "clip") {
+            void copyTextOnlyToClipboard(m.item.content, m.item.sensitivity !== "normal");
+          } else if (m.kind === "totp") {
+            void copyTextOnlyToClipboard(m.item.code, true);
+          } else {
+            void copyNoteAllToClipboardOnly(m.item);
+          }
+          return;
+        }
+        if (activeCatId() === "pano") {
+          if (clipFilter() === "totp") {
+            const rec = totps()[selectedIdx()];
+            if (rec) void copyTextOnlyToClipboard(rec.code, true);
+            return;
+          }
+          const c = renderedVisibleClips()[selectedIdx()];
+          if (c) void copyTextOnlyToClipboard(c.content, c.sensitivity !== "normal");
+          return;
+        }
+        const n = visibleCatNotes()[selectedIdx()];
+        if (n) void copyNoteAllToClipboardOnly(n);
         return;
       }
       if (action === "togglePeek") {
@@ -1167,27 +1404,30 @@ export function MiniPopup() {
       if (count <= 0) return;
       if (action === "arrowDown") moveSelection(1, count);
       else if (action === "arrowUp") moveSelection(-1, count);
+      else if (action === "shiftArrowDown") extendKbdMultiSelection(1, count);
+      else if (action === "shiftArrowUp") extendKbdMultiSelection(-1, count);
       else if (action === "home") setSelectionEdge(0);
       else if (action === "end") setSelectionEdge(count - 1);
       else if (action === "confirm") {
+        if (kbdMultiIds().length > 1) {
+          void triggerKbdMultiPaste(opts);
+          return;
+        }
         void triggerNavIndex(selectedIdx(), opts);
       }
     };
 
     const moveSelection = (delta: 1 | -1, count: number) => {
+      if (kbdMultiIds().length > 0) setKbdMultiIds([]);
+      userMovedSelection = true;
       setSelectedIdx((i) => (i + delta + count) % count);
-      setTimeout(
-        () => document.querySelector(".kbd-selected")?.scrollIntoView?.({ block: "nearest" }),
-        0,
-      );
+      scrollSelectedIntoView();
     };
 
     const setSelectionEdge = (idx: number) => {
+      userMovedSelection = true;
       setSelectedIdx(idx);
-      setTimeout(
-        () => document.querySelector(".kbd-selected")?.scrollIntoView?.({ block: "nearest" }),
-        0,
-      );
+      scrollSelectedIntoView();
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1210,6 +1450,7 @@ export function MiniPopup() {
 
       if (e.key === "/" && !inputFocused && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
+        capturePreSearchSelection();
         searchInputRef?.focus();
         return;
       }
@@ -1217,12 +1458,22 @@ export function MiniPopup() {
       const searchEmptyFocused = searchFocused && searchQuery().length === 0;
       if (e.key === "ArrowDown" && count > 0) {
         e.preventDefault();
-        handlePopupNavAction("arrowDown");
+        handlePopupNavAction(e.shiftKey ? "shiftArrowDown" : "arrowDown");
         return;
       }
       if (e.key === "ArrowUp" && count > 0) {
         e.preventDefault();
-        handlePopupNavAction("arrowUp");
+        handlePopupNavAction(e.shiftKey ? "shiftArrowUp" : "arrowUp");
+        return;
+      }
+      if (e.key === "F2" && !inputFocused && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        handlePopupNavAction("quickEdit");
+        return;
+      }
+      if (/^[1-9]$/.test(e.key) && e.altKey && !e.ctrlKey && !e.shiftKey && !inputFocused) {
+        e.preventDefault();
+        handlePopupNavAction("jumpCategory", { slotIndex: Number(e.key) - 1 });
         return;
       }
       if (e.key === "ArrowLeft" && (!inputFocused || searchEmptyFocused)) {
@@ -1284,6 +1535,48 @@ export function MiniPopup() {
         handlePopupNavAction("saveNote");
         return;
       }
+      if (
+        e.key === "Tab" &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        (!inputFocused || searchEmptyFocused)
+      ) {
+        e.preventDefault();
+        if (searchEmptyFocused) {
+          searchInputRef?.blur();
+          if (inTauri) void setPopupSearchFocus(false);
+        }
+        handlePopupNavAction("switchTab");
+        return;
+      }
+      if (
+        e.key.toLowerCase() === "c" &&
+        e.ctrlKey &&
+        !e.shiftKey &&
+        !e.altKey &&
+        (!inputFocused || !(window.getSelection?.()?.toString() ?? ""))
+      ) {
+        e.preventDefault();
+        handlePopupNavAction("copySelected");
+        return;
+      }
+      if (
+        !inputFocused &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        e.key.length === 1 &&
+        e.key.toLowerCase() !== "p" &&
+        /^\p{L}$/u.test(e.key)
+      ) {
+        e.preventDefault();
+        capturePreSearchSelection();
+        setOpenNoteId(null);
+        setSearchQuery((prev) => prev + e.key);
+        searchInputRef?.focus();
+        return;
+      }
       if (e.key === "Enter") {
         if (e.altKey && !e.ctrlKey && !e.shiftKey && !inputFocused) {
           e.preventDefault();
@@ -1309,7 +1602,7 @@ export function MiniPopup() {
         }
         if (count > 0) {
           e.preventDefault();
-          void triggerNavIndex(selectedIdx(), {
+          handlePopupNavAction("confirm", {
             plainTextOnly: e.shiftKey,
             autoEnter: e.ctrlKey,
           });
@@ -2468,6 +2761,13 @@ export function MiniPopup() {
         suffix: opts?.autoEnter ? "enter" : "none",
         templateInputs: opts?.templateInputs,
       });
+      if (noteId) {
+        const noteCatId = notes().find((x) => x.id === noteId)?.categoryId ?? activeCatId();
+        if (noteCatId && noteCatId !== "pano") {
+          recordNoteUse(noteCatId, noteId, 1.0);
+          setLastUsedNoteId(noteId);
+        }
+      }
       await finishPasteOutcome(outcome, t("ctx.clipCopied"));
     } catch (e) {
       const fields = parseTemplatePromptsRequiredError(e);
@@ -2512,7 +2812,8 @@ export function MiniPopup() {
       return;
     }
     setActiveCatId(n.categoryId);
-    recordCategoryUse(n.categoryId, 1.0);
+    recordNoteUse(n.categoryId, n.id, 1.0);
+    setLastUsedNoteId(n.id);
     setOpenNoteId(n.id);
     if (inTauri) void stickySessionStart(n.id).catch(() => {});
   };
@@ -2535,7 +2836,8 @@ export function MiniPopup() {
       return;
     }
     setActiveCatId(n.categoryId);
-    recordCategoryUse(n.categoryId, 1.0);
+    recordNoteUse(n.categoryId, n.id, 1.0);
+    setLastUsedNoteId(n.id);
     setOpenNoteId(n.id);
     if (inTauri) void stickySessionStart(n.id).catch(() => {});
   };
@@ -2790,6 +3092,11 @@ export function MiniPopup() {
           on.id,
           opts,
         );
+        if (stickyOpen() && idx + 1 < on.blocks.length) {
+          userMovedSelection = true;
+          setSelectedIdx(idx + 1);
+          scrollSelectedIntoView();
+        }
       }
       return;
     }
@@ -2826,7 +3133,8 @@ export function MiniPopup() {
     }
     const n = visibleCatNotes()[idx];
     if (n) {
-      recordCategoryUse(n.categoryId, 1.0);
+      recordNoteUse(n.categoryId, n.id, 1.0);
+      setLastUsedNoteId(n.id);
       openNoteFromPopup(n, opts);
     }
   };
@@ -3155,6 +3463,20 @@ export function MiniPopup() {
         >
           {n.title}
         </span>
+        <Show when={lastUsedNoteId() === n.id}>
+          <span
+            class="badge-pill"
+            data-testid={`popup-note-last-badge-${n.id}`}
+            style={{
+              "font-size": "9.5px",
+              padding: "1px 5px",
+              "flex-shrink": "0",
+              opacity: "0.85",
+            }}
+          >
+            {t("popup.lastUsedBadge")}
+          </span>
+        </Show>
         <Show when={ctxMatched}>
           <span class="p-note-ctx-badge" data-testid={`popup-note-ctx-badge-${n.id}`}>
             <span class="p-note-ctx-dot" aria-hidden="true" />
@@ -3839,7 +4161,10 @@ export function MiniPopup() {
                 setOpenNoteId(null);
                 setSearchQuery(e.currentTarget.value);
               }}
-              onFocus={() => void setPopupSearchFocus(true)}
+              onFocus={() => {
+                capturePreSearchSelection();
+                void setPopupSearchFocus(true);
+              }}
               onBlur={syncPopupInputFocusOnBlur}
             />
             <button
@@ -5583,7 +5908,7 @@ export function MiniPopup() {
                 return (
                   <article
                     data-note-id={n.id}
-                    class={`p-item p-note-card ${selectedIdx() === idx() ? "kbd-selected" : ""}`}
+                    class={`p-item p-note-card ${selectedIdx() === idx() ? "kbd-selected" : ""} ${kbdMultiIds().includes(n.id) ? "kbd-multi-selected" : ""}`}
                     data-folder-tone={folderToneForCat(n.categoryId)}
                     classList={{
                       "ptr-dragging": isPtrDragging(),

@@ -43,6 +43,7 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
   let host: HTMLDivElement;
   let dispose: (() => void) | undefined;
   let pastedTexts: string[] = [];
+  let copiedTexts: string[] = [];
   let focusCalls: boolean[] = [];
   let createdNotesFromClips: Array<{ clipIds: string[]; folderId: string | null }> = [];
   let pinnedNoteCalls: Array<{ id: string; pinned: boolean }> = [];
@@ -53,6 +54,7 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
     setLanguagePreference("tr");
     eventListeners.clear();
     pastedTexts = [];
+    copiedTexts = [];
     focusCalls = [];
     createdNotesFromClips = [];
     pinnedNoteCalls = [];
@@ -80,6 +82,25 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
         todoTotal: 0,
         todoDone: 0,
         preview: "Merhaba İş",
+        profileId: "prof-1",
+        useCount: 1,
+        updatedAt: 100,
+      },
+      {
+        id: "n-work-2",
+        folderId: "work",
+        title: "İkinci İş Notu",
+        category: "work",
+        lockScope: "none",
+        isLocked: false,
+        needsUnlock: false,
+        isPinned: false,
+        targetDomains: [],
+        tags: [],
+        blockCount: 1,
+        todoTotal: 0,
+        todoDone: 0,
+        preview: "İkinci Metin",
         profileId: "prof-1",
         useCount: 1,
         updatedAt: 100,
@@ -133,6 +154,18 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
           isLocked: false,
           needsUnlock: false,
           content: "Merhaba İş",
+          sortOrder: 0,
+        },
+      ],
+      "n-work-2": [
+        {
+          id: "b-w2",
+          noteId: "n-work-2",
+          label: "İçerik",
+          blockType: "text",
+          isLocked: false,
+          needsUnlock: false,
+          content: "İkinci Metin",
           sortOrder: 0,
         },
       ],
@@ -213,6 +246,10 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
           const inp = (args.input as { text?: string } | undefined) ?? args;
           pastedTexts.push(String(inp.text ?? ""));
           return { success: true, message: "ok", uipiManualCopy: false };
+        }
+        if (cmd === "copy_sensitive_text_to_clipboard") {
+          copiedTexts.push(String(args.text ?? ""));
+          return null;
         }
         if (cmd === "notes_toggle_pin") {
           pinnedNoteCalls.push({ id: String(args.id), pinned: Boolean(args.pinned) });
@@ -300,5 +337,86 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     await flushUi(20);
     expect(host.querySelector(".cat-chip.active")?.textContent?.trim()).toBe("Kod");
+
+    // 9. Switch to "İş", paste the 2nd note ("İkinci İş Notu"), then reopen -> focuses "İkinci İş Notu"
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    await flushUi(20);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await flushUi(20);
+    expect(host.querySelector(".kbd-selected")?.textContent).toContain("İkinci İş Notu");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flushUi(30);
+    expect(pastedTexts).toContain("İkinci Metin");
+
+    emitMockEvent("panom://popup-context-refresh");
+    await flushUi(45);
+    expect(host.querySelector(".cat-chip.active")?.textContent?.trim()).toBe("İş");
+    expect(host.querySelector(".kbd-selected")?.textContent).toContain("İkinci İş Notu");
+    expect(
+      host.querySelector('[data-testid="popup-note-last-badge-n-work-2"]')?.textContent?.trim(),
+    ).toBe("Son");
+
+    // 10. Tab switches Notes <-> Pano in one stroke
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    await flushUi(20);
+    expect(host.querySelector('[data-testid="popup-pano-btn"]')?.getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    await flushUi(20);
+    expect(host.querySelector(".cat-chip.active")?.textContent?.trim()).toBe("İş");
+    expect(host.querySelector(".kbd-selected")?.textContent).toContain("İkinci İş Notu");
+
+    // 11. Type-to-Search: pressing a letter starts search, Esc restores pre-search note ("İkinci İş Notu")
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "g", bubbles: true }));
+    await flushUi(20);
+    const searchEl = host.querySelector(".search-box input") as HTMLInputElement;
+    expect(searchEl.value).toBe("g");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flushUi(20);
+    expect(searchEl.value).toBe("");
+    expect(host.querySelector(".kbd-selected")?.textContent).toContain("İkinci İş Notu");
+
+    // 12. Ctrl+C copies selected note ("İkinci Metin") without pasting
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }));
+    await flushUi(25);
+    expect(copiedTexts).toContain("İkinci Metin");
+
+    // 13. Sticky Open + multi-block note: pasting block 1 auto-advances selection to block 2
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await flushUi(20);
+    const stickyBtn = host.querySelector(
+      '[data-testid="popup-sticky-toggle"]',
+    ) as HTMLButtonElement;
+    stickyBtn?.click();
+    await flushUi(15);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flushUi(25);
+    expect(host.querySelector(".kbd-selected")?.textContent).toContain("git status");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flushUi(30);
+    expect(pastedTexts).toContain("git status");
+    expect(host.querySelector(".kbd-selected")?.textContent).toContain("git diff");
+
+    // 14. Alt+1 jumps directly to category #1 ("İş"), Shift+ArrowUp selects both notes & Enter pastes joined
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", altKey: true, bubbles: true }));
+    await flushUi(25);
+    expect(host.querySelector(".cat-chip.active")?.textContent?.trim()).toBe("İş");
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowUp", shiftKey: true, bubbles: true }),
+    );
+    await flushUi(20);
+    expect(host.querySelectorAll(".kbd-multi-selected").length).toBe(2);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flushUi(30);
+    expect(pastedTexts).toContain("Merhaba İş\nİkinci Metin");
+
+    // 15. F2 opens inline quick edit form for the selected note
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+    await flushUi(25);
+    expect(host.querySelector('[data-testid="popup-inline-edit-form"]')).not.toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flushUi(20);
+    expect(host.querySelector('[data-testid="popup-inline-edit-form"]')).toBeNull();
   });
 });

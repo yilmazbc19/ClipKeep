@@ -92,6 +92,7 @@ pub mod platform {
     const HOTKEY_QUEUE_NEXT_ID: i32 = 0x5047;
     const HOTKEY_QUICK_CAPTURE_ID: i32 = 0x5049;
     const HOTKEY_REPEAT_LAST_ID: i32 = 0x504A;
+    const HOTKEY_REPEAT_LAST_PLAIN_ID: i32 = 0x504B;
     const WM_APP_SYNC_HOOK: u32 = WM_APP + 1;
     const WM_APP_STOP: u32 = WM_APP + 2;
     const WM_APP_SYNC_QUICK_HOTKEY: u32 = WM_APP + 3;
@@ -678,6 +679,9 @@ pub mod platform {
                             Some(HookEventKind::QuickCaptureHotkey)
                         } else if wparam == usize::try_from(HOTKEY_REPEAT_LAST_ID).unwrap_or(0) {
                             Some(HookEventKind::RepeatLastHotkey)
+                        } else if wparam == usize::try_from(HOTKEY_REPEAT_LAST_PLAIN_ID).unwrap_or(0)
+                        {
+                            Some(HookEventKind::RepeatLastPlainHotkey)
                         } else if wparam == usize::try_from(HOTKEY_ALT_V_ID).unwrap_or(0) {
                             Some(HookEventKind::HotkeyForced)
                         } else {
@@ -1555,6 +1559,14 @@ pub mod platform {
                 &rt.hotkey_repeat_last_ok,
                 "Ctrl+Alt+R",
             ),
+            (
+                HOTKEY_REPEAT_LAST_PLAIN_ID,
+                MOD_CONTROL | MOD_ALT | MOD_SHIFT,
+                u32::from(b'R'),
+                cfg.repeat_last_hotkey_enabled,
+                &rt.hotkey_repeat_last_ok,
+                "Ctrl+Alt+Shift+R",
+            ),
         ];
         for (id, mods, vk, enabled, flag, label) in slots {
             unsafe {
@@ -2044,6 +2056,7 @@ pub mod platform {
                     let _ = UnregisterHotKey(ctx.hwnd, HOTKEY_QUEUE_NEXT_ID);
                     let _ = UnregisterHotKey(ctx.hwnd, HOTKEY_QUICK_CAPTURE_ID);
                     let _ = UnregisterHotKey(ctx.hwnd, HOTKEY_REPEAT_LAST_ID);
+                    let _ = UnregisterHotKey(ctx.hwnd, HOTKEY_REPEAT_LAST_PLAIN_ID);
                     let _ = DestroyWindow(ctx.hwnd);
                 }
             });
@@ -2102,6 +2115,8 @@ pub mod platform {
                     sink.on_quick_capture_hotkey();
                 } else if matches!(ev.kind, HookEventKind::RepeatLastHotkey) {
                     sink.on_repeat_last_hotkey();
+                } else if matches!(ev.kind, HookEventKind::RepeatLastPlainHotkey) {
+                    sink.on_repeat_last_plain_hotkey();
                 }
                 for action in pipeline.process_event(&ev, &active_cfg) {
                     dispatch_action(rt, &active_cfg, sink, action);

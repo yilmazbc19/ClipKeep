@@ -983,7 +983,14 @@ impl TriggerSink for TauriTriggerSink {
     fn on_repeat_last_hotkey(&self) {
         let handle = self.app.clone();
         tauri::async_runtime::spawn(async move {
-            commands::repeat_last_paste_hotkey_async(handle).await;
+            commands::repeat_last_paste_hotkey_async(handle, false).await;
+        });
+    }
+
+    fn on_repeat_last_plain_hotkey(&self) {
+        let handle = self.app.clone();
+        tauri::async_runtime::spawn(async move {
+            commands::repeat_last_paste_hotkey_async(handle, true).await;
         });
     }
 

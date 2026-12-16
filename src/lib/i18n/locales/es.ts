@@ -940,6 +940,7 @@ export const es: LocaleDictionary = {
   "popup.emptyFilteredNotes": "No hay notas en este filtro",
   "popup.footerPrivacyToggle": "Desenfoque de privacidad (Alt+B)",
   "popup.duplicateSuffix": "(Copia)",
-  "popup.kbdHintLeft": "↑↓ Mover · ←→ Categoría · ↵ Pegar · 1–9 Rápido",
-  "popup.kbdHintRight": "/ Buscar · Space Vista previa · Alt+↵ Todo",
+  "popup.kbdHintLeft": "↑↓ Mov · ←→ Cat · Tab Port · ↵ Pegar",
+  "popup.kbdHintRight": "Ctrl+C Cop · / Busc · Space Vista",
+  "popup.lastUsedBadge": "Último",
 };

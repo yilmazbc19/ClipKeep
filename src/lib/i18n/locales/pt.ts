@@ -937,6 +937,7 @@ export const pt: LocaleDictionary = {
   "popup.emptyFilteredNotes": "Nenhuma nota neste filtro",
   "popup.footerPrivacyToggle": "Desfoque de privacidade (Alt+B)",
   "popup.duplicateSuffix": "(Cópia)",
-  "popup.kbdHintLeft": "↑↓ Mover · ←→ Categoria · ↵ Colar · 1–9 Rápido",
-  "popup.kbdHintRight": "/ Buscar · Space Espiar · Alt+↵ Tudo",
+  "popup.kbdHintLeft": "↑↓ Mov · ←→ Cat · Tab Área · ↵ Colar",
+  "popup.kbdHintRight": "Ctrl+C Cop · / Busc · Space Espiar",
+  "popup.lastUsedBadge": "Último",
 };

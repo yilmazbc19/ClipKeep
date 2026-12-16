@@ -463,6 +463,7 @@ pub trait TriggerSink: Send + Sync {
     fn on_queue_next_hotkey(&self) {}
     fn on_quick_capture_hotkey(&self) {}
     fn on_repeat_last_hotkey(&self) {}
+    fn on_repeat_last_plain_hotkey(&self) {}
     fn on_physical_pointer_abort(&self) {}
 }
 

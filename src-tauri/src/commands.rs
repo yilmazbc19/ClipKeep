@@ -690,6 +690,7 @@ pub async fn paste_item_burn(
 pub(crate) async fn paste_repeat_last_inner(
     app: &AppHandle,
     state_arc: &AppState,
+    force_plain_text: bool,
 ) -> PanomResult<PasteOutcome> {
     let engine = state_arc
         .paste_engine_handle()
@@ -738,7 +739,7 @@ pub(crate) async fn paste_repeat_last_inner(
         note_id: desc.note_id.clone(),
         is_sensitive: desc.is_sensitive,
         suffix: None,
-        plain_text_only: Some(desc.plain_text_only),
+        plain_text_only: Some(force_plain_text || desc.plain_text_only),
         secret_wipe_override_secs: None,
         template_inputs: tpl_inputs,
         restore_clipboard_override: None,
@@ -763,7 +764,7 @@ pub async fn paste_repeat_last(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> PanomResult<PasteOutcome> {
-    paste_repeat_last_inner(&app, state.inner()).await
+    paste_repeat_last_inner(&app, state.inner(), false).await
 }
 
 /// Safely reads current Windows clipboard text for quick diffing when not marked secret/sensitive (A10-9).
@@ -789,7 +790,7 @@ pub async fn read_live_clipboard_diff_text() -> PanomResult<Option<String>> {
     .map_err(|e| PanomError::Window(e.to_string()))?
 }
 
-pub(crate) async fn repeat_last_paste_hotkey_async(app: AppHandle) {
+pub(crate) async fn repeat_last_paste_hotkey_async(app: AppHandle, force_plain_text: bool) {
     let Some(st) = app.try_state::<AppState>() else {
         return;
     };
@@ -807,7 +808,7 @@ pub(crate) async fn repeat_last_paste_hotkey_async(app: AppHandle) {
         suppressed_reason: None,
     };
     let _ = st.probe_for_trigger(&req);
-    if let Err(err) = paste_repeat_last_inner(&app, &st).await {
+    if let Err(err) = paste_repeat_last_inner(&app, &st, force_plain_text).await {
         tracing::debug!(error = %err, "Ctrl+Alt+R repeat_last skipped or failed");
         let _ = app.emit("panom://repeat-last-error", err.to_string());
     }

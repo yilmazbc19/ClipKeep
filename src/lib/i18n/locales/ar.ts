@@ -931,6 +931,7 @@ export const ar: LocaleDictionary = {
   "popup.emptyFilteredNotes": "لا توجد ملاحظات في هذا الفلتر",
   "popup.footerPrivacyToggle": "تمويه الخصوصية (Alt+B)",
   "popup.duplicateSuffix": "(نسخة)",
-  "popup.kbdHintLeft": "↑↓ تنقل · ←→ فئة · ↵ لصق · 1–9 سريع",
-  "popup.kbdHintRight": "/ بحث · Space معاينة · Alt+↵ الكل",
+  "popup.kbdHintLeft": "↑↓ تنقل · ←→ فئة · Tab حافظة · ↵ لصق",
+  "popup.kbdHintRight": "Ctrl+C نسخ · / بحث · Space معاينة",
+  "popup.lastUsedBadge": "الأخير",
 };

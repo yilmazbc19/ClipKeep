@@ -930,6 +930,7 @@ export const hi: LocaleDictionary = {
   "popup.emptyFilteredNotes": "इस फ़िल्टर में कोई नोट नहीं",
   "popup.footerPrivacyToggle": "प्राइवेसी ब्लर (Alt+B)",
   "popup.duplicateSuffix": "(प्रतिलिपि)",
-  "popup.kbdHintLeft": "↑↓ नेविगेट · ←→ श्रेणी · ↵ पेस्ट · 1–9 त्वरित",
-  "popup.kbdHintRight": "/ खोज · Space झलक · Alt+↵ सभी",
+  "popup.kbdHintLeft": "↑↓ चलें · ←→ श्रे · Tab क्लिप · ↵ पेस्ट",
+  "popup.kbdHintRight": "Ctrl+C कॉपी · / खोज · Space झलक",
+  "popup.lastUsedBadge": "अंतिम",
 };
