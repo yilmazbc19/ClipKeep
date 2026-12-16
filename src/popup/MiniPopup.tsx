@@ -79,6 +79,7 @@ import {
   storageReorderFolders,
   storageTogglePin,
   storageUpdateClipText,
+  systemDetectBackupPresets,
   systemGetState,
   systemOpenNoteInStudio,
   systemUpdateAppearance,
@@ -2005,11 +2006,13 @@ export function MiniPopup() {
   const searchMatches = createMemo(() => {
     const { cmd, term } = parsedSlashQuery();
     if (!cmd && !term) return [];
-    const out: Array<
-      | { kind: "clip"; item: PopClip }
-      | { kind: "note"; item: PopNote }
-      | { kind: "totp"; item: TotpLiveRecord }
-    > = [];
+    const scored: Array<{
+      score: number;
+      entry:
+        | { kind: "clip"; item: PopClip }
+        | { kind: "note"; item: PopNote }
+        | { kind: "totp"; item: TotpLiveRecord };
+    }> = [];
 
     if (
       !cmd ||
@@ -2030,8 +2033,9 @@ export function MiniPopup() {
         if (cmd === "/sifre" && c.sensitivity === "normal" && !c.isLocked) continue;
         if (cmd === "/iban" && c.type !== "iban" && stripIbanSpaces(c.content) === null) continue;
         if (cmd === "/dosya" && c.type !== "files") continue;
-        if (!term || entry.low.includes(term) || fuzzyMatchScore(term, entry.low) > 0) {
-          out.push({ kind: "clip", item: c });
+        const s = term ? fuzzyMatchScore(term, entry.low) : 1;
+        if (!term || s > 0) {
+          scored.push({ score: s, entry: { kind: "clip", item: c } });
         }
       }
     }
@@ -2051,8 +2055,9 @@ export function MiniPopup() {
         if (cmd === "/sifre" && !entry.hasSecret) continue;
         if (cmd === "/todo" && !entry.hasTodo) continue;
         if (cmd === "/iban" && !entry.hasIban) continue;
-        if (!term || entry.low.includes(term) || fuzzyMatchScore(term, entry.low) > 0) {
-          out.push({ kind: "note", item: n });
+        const s = term ? fuzzyMatchScore(term, entry.low) : 1;
+        if (!term || s > 0) {
+          scored.push({ score: s, entry: { kind: "note", item: n } });
         }
       }
     }
@@ -2061,16 +2066,19 @@ export function MiniPopup() {
       const showAllTotp = cmd === "/2fa" || cmd === "/sifre" || term === "2fa" || term === "totp";
       for (const rec of totps()) {
         if (rec.isLocked) continue;
-        if (
-          showAllTotp ||
-          !term ||
-          `${rec.issuer} ${rec.accountName}`.toLowerCase().includes(term)
-        ) {
-          if (cmd === "/2fa" || cmd === "/sifre" || term) out.push({ kind: "totp", item: rec });
+        const hay = `${rec.issuer} ${rec.accountName}`.toLowerCase();
+        const s = showAllTotp || !term ? 100 : fuzzyMatchScore(term, hay);
+        if (showAllTotp || !term || s > 0) {
+          if (cmd === "/2fa" || cmd === "/sifre" || term) {
+            scored.push({ score: s, entry: { kind: "totp", item: rec } });
+          }
         }
       }
     }
-    return out;
+    if (term) {
+      scored.sort((a, b) => b.score - a.score);
+    }
+    return scored.map((x) => x.entry);
   });
 
   const openNoteObj = createMemo(() => notes().find((n) => n.id === openNoteId()) ?? null);
@@ -2943,8 +2951,9 @@ export function MiniPopup() {
       plainTextOnly?: boolean;
       autoEnter?: boolean;
       templateInputs?: Record<string, string>;
+      burnAfterPasteNote?: PopNote;
     },
-  ) => {
+  ): Promise<boolean> => {
     const liveClip = popupCtx()?.clipboardPreview || clips()[0]?.content || "";
     const resolved = inTauri
       ? text
@@ -2985,6 +2994,10 @@ export function MiniPopup() {
         }
       }
       await finishPasteOutcome(outcome, t("ctx.clipCopied"));
+      if (opts?.burnAfterPasteNote) {
+        await trashPopupNoteWithUndo(opts.burnAfterPasteNote);
+      }
+      return true;
     } catch (e) {
       const fields = parseTemplatePromptsRequiredError(e);
       if (fields && fields.length > 0) {
@@ -3002,9 +3015,10 @@ export function MiniPopup() {
             });
           },
         });
-        return;
+        return false;
       }
       toast(formatIpcError(e));
+      return false;
     }
   };
 
@@ -3728,8 +3742,14 @@ export function MiniPopup() {
       return;
     }
     const isSec = readable.some((b) => b.locked || b.type === "secret");
-    await pasteIntoTarget(joined, isSec, undefined, n.id);
-    await trashPopupNoteWithUndo(n);
+    await pasteIntoTarget(joined, isSec, undefined, n.id, { burnAfterPasteNote: n });
+  };
+
+  const entityChipLabel = (kind: "iban" | "url" | "email" | "phone"): string => {
+    if (kind === "iban") return t("popup.entityIban");
+    if (kind === "url") return t("popup.entityUrl");
+    if (kind === "email") return t("popup.entityEmail");
+    return t("popup.entityPhone");
   };
 
   const renderClipSmartStrip = (rawText: string, isSensitive: boolean, clipId?: string) => {
@@ -3763,7 +3783,7 @@ export function MiniPopup() {
                 void pasteIntoTarget(ent.value, false, clipId);
               }}
             >
-              {ent.label}
+              {entityChipLabel(ent.kind)}
             </button>
           )}
         </For>
@@ -4739,6 +4759,12 @@ export function MiniPopup() {
             {(pr) => (
               <form
                 class="tpl-prompt-card"
+                onKeyDown={(e) => {
+                  if (e.ctrlKey && e.key === "Enter") {
+                    e.preventDefault();
+                    void pr().onSubmit(pr().values, true);
+                  }
+                }}
                 onSubmit={(e) => {
                   e.preventDefault();
                   void pr().onSubmit(pr().values);
@@ -6429,7 +6455,7 @@ export function MiniPopup() {
                 <div style={{ "font-size": "11.5px", color: "var(--text-secondary)" }}>
                   {t("popup.starterCardDesc")}
                 </div>
-                <div>
+                <div style={{ display: "flex", gap: "6px", "flex-wrap": "wrap" }}>
                   <button
                     type="button"
                     class="btn xs primary"
@@ -6437,6 +6463,31 @@ export function MiniPopup() {
                     onClick={() => void createStarterNotes()}
                   >
                     {t("popup.starterCardBtn")}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn xs"
+                    data-testid="popup-onboard-cloud-btn"
+                    onClick={async () => {
+                      try {
+                        const presets = await systemDetectBackupPresets();
+                        const target = presets.find((p) => p.isCloud) ?? presets[0];
+                        if (!target) {
+                          void openWindow("manager");
+                          return;
+                        }
+                        const sys = await systemGetState();
+                        await systemUpdateAppearance({
+                          ...sys.appearance,
+                          autoBackupDir: target.path,
+                        });
+                        toast(`${t("popup.onboardCloudDone")}: ${target.label}`);
+                      } catch (e) {
+                        toast(formatIpcError(e));
+                      }
+                    }}
+                  >
+                    {t("popup.onboardCloudBtn")}
                   </button>
                 </div>
               </div>

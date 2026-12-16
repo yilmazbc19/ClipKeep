@@ -1001,4 +1001,10 @@ export const tr: LocaleDictionary = {
   "popup.txTrim": "Temizle",
   "settings.livePreviewLabel": "Canlı Tema Önizlemesi",
   "settings.livePreviewSample": "Alt+C ile hızlı erişim · Seçili Not",
+  "popup.entityEmail": "E-posta",
+  "popup.entityIban": "IBAN",
+  "popup.entityPhone": "Tel",
+  "popup.entityUrl": "Link",
+  "popup.onboardCloudBtn": "2. Yedeği Buluta Bağla",
+  "popup.onboardCloudDone": "Bulut yedeği hazır",
 };

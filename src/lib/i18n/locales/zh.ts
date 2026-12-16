@@ -978,4 +978,10 @@ export const zh: LocaleDictionary = {
   "popup.txTrim": "清理",
   "settings.livePreviewLabel": "实时主题预览",
   "settings.livePreviewSample": "Alt+C 快捷访问 · 当前笔记",
+  "popup.entityEmail": "邮箱",
+  "popup.entityIban": "IBAN",
+  "popup.entityPhone": "电话",
+  "popup.entityUrl": "链接",
+  "popup.onboardCloudBtn": "2. 关联云端备份",
+  "popup.onboardCloudDone": "云端备份就绪",
 };

@@ -734,6 +734,8 @@ describe("Section 12 Verification (Multi-Theme, Folder Colors, Smart Fill, Rules
     await flushUi(30);
     expect(document.documentElement.dataset.palette).toBe("emerald");
     expect(window.localStorage.getItem("panom_windows_palette")).toBe("emerald");
+    const livePrev = host.querySelector('[data-testid="settings-live-theme-preview"]');
+    expect(livePrev?.textContent).toContain(t("settings.palette_emerald"));
     expect(
       mock.calls.some(
         (c) =>

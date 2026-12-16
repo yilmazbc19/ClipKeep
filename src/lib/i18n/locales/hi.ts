@@ -979,4 +979,10 @@ export const hi: LocaleDictionary = {
   "popup.txTrim": "साफ़",
   "settings.livePreviewLabel": "लाइव थीम पूर्वावलोकन",
   "settings.livePreviewSample": "Alt+C त्वरित पहुँच · चयनित नोट",
+  "popup.entityEmail": "ईमेल",
+  "popup.entityIban": "IBAN",
+  "popup.entityPhone": "फ़ोन",
+  "popup.entityUrl": "लिंक",
+  "popup.onboardCloudBtn": "2. क्लाउड बैकअप जोड़ें",
+  "popup.onboardCloudDone": "क्लाउड बैकअप तैयार",
 };

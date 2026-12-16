@@ -981,4 +981,10 @@ export const ko: LocaleDictionary = {
   "popup.txTrim": "정리",
   "settings.livePreviewLabel": "테마 미리보기",
   "settings.livePreviewSample": "Alt+C 빠른 실행 · 선택된 노트",
+  "popup.entityEmail": "이메일",
+  "popup.entityIban": "IBAN",
+  "popup.entityPhone": "전화",
+  "popup.entityUrl": "링크",
+  "popup.onboardCloudBtn": "2. 클라우드 백업 연결",
+  "popup.onboardCloudDone": "클라우드 백업 준비됨",
 };

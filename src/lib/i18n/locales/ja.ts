@@ -985,4 +985,10 @@ export const ja: LocaleDictionary = {
   "popup.txTrim": "整形",
   "settings.livePreviewLabel": "テーマプレビュー",
   "settings.livePreviewSample": "Alt+C クイックアクセス · 選択中ノート",
+  "popup.entityEmail": "メール",
+  "popup.entityIban": "IBAN",
+  "popup.entityPhone": "電話",
+  "popup.entityUrl": "リンク",
+  "popup.onboardCloudBtn": "2. クラウドバックアップ",
+  "popup.onboardCloudDone": "クラウド設定完了",
 };

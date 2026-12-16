@@ -986,4 +986,10 @@ export const pt: LocaleDictionary = {
   "popup.txTrim": "Limpar",
   "settings.livePreviewLabel": "Prévia do tema",
   "settings.livePreviewSample": "Acesso rápido Alt+C · Nota selecionada",
+  "popup.entityEmail": "E-mail",
+  "popup.entityIban": "IBAN",
+  "popup.entityPhone": "Tel",
+  "popup.entityUrl": "Link",
+  "popup.onboardCloudBtn": "2. Vincular backup nuvem",
+  "popup.onboardCloudDone": "Backup na nuvem pronto",
 };

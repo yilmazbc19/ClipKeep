@@ -995,4 +995,10 @@ export const de: LocaleDictionary = {
   "popup.txTrim": "Bereinigen",
   "settings.livePreviewLabel": "Live-Theme-Vorschau",
   "settings.livePreviewSample": "Alt+C Schnellzugriff · Ausgewählte Notiz",
+  "popup.entityEmail": "E-Mail",
+  "popup.entityIban": "IBAN",
+  "popup.entityPhone": "Tel.",
+  "popup.entityUrl": "Link",
+  "popup.onboardCloudBtn": "2. Cloud-Backup verknüpfen",
+  "popup.onboardCloudDone": "Cloud-Backup bereit",
 };

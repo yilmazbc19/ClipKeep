@@ -991,4 +991,10 @@ export const en: LocaleDictionary = {
   "popup.txTrim": "Trim",
   "settings.livePreviewLabel": "Live Theme Preview",
   "settings.livePreviewSample": "Alt+C quick access · Selected Note",
+  "popup.entityEmail": "Email",
+  "popup.entityIban": "IBAN",
+  "popup.entityPhone": "Phone",
+  "popup.entityUrl": "Link",
+  "popup.onboardCloudBtn": "2. Link Cloud Backup",
+  "popup.onboardCloudDone": "Cloud backup ready",
 };

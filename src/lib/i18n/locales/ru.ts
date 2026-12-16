@@ -985,4 +985,10 @@ export const ru: LocaleDictionary = {
   "popup.txTrim": "Очистить",
   "settings.livePreviewLabel": "Предпросмотр темы",
   "settings.livePreviewSample": "Alt+C быстрый доступ · Выбранная заметка",
+  "popup.entityEmail": "Почта",
+  "popup.entityIban": "IBAN",
+  "popup.entityPhone": "Тел.",
+  "popup.entityUrl": "Ссылка",
+  "popup.onboardCloudBtn": "2. Облачный бэкап",
+  "popup.onboardCloudDone": "Облачный бэкап готов",
 };

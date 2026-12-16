@@ -43,6 +43,8 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
   let host: HTMLDivElement;
   let dispose: (() => void) | undefined;
   let pastedTexts: string[] = [];
+  let pastedSuffixes: string[] = [];
+  let trashedNoteIds: string[] = [];
   let copiedTexts: string[] = [];
   let deletedBatchIds: string[] = [];
   let upsertedSnippets: Array<{ trigger: string; body: string }> = [];
@@ -56,6 +58,8 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
     setLanguagePreference("tr");
     eventListeners.clear();
     pastedTexts = [];
+    pastedSuffixes = [];
+    trashedNoteIds = [];
     copiedTexts = [];
     deletedBatchIds = [];
     upsertedSnippets = [];
@@ -201,8 +205,8 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
       {
         id: "c-1",
         contentType: "text",
-        preview: "Kopyalanan metin",
-        charCount: 16,
+        preview: "Fatura https://ornek.com/pay Mail: destek@ornek.com",
+        charCount: 51,
         isContentTruncated: false,
         sourceApp: "Windows",
         sensitivity: "normal",
@@ -247,9 +251,21 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
           return null;
         }
         if (cmd === "paste_item") {
-          const inp = (args.input as { text?: string } | undefined) ?? args;
+          const inp = (args.input as { text?: string; suffix?: string } | undefined) ?? args;
+          if (
+            String(inp.text ?? "").includes("{{girdi:") &&
+            !args.templateInputs &&
+            !(inp as { templateInputs?: unknown }).templateInputs
+          ) {
+            throw new Error("TEMPLATE_PROMPTS_REQUIRED:Ad");
+          }
           pastedTexts.push(String(inp.text ?? ""));
+          pastedSuffixes.push(String(inp.suffix ?? "none"));
           return { success: true, message: "ok", uipiManualCopy: false };
+        }
+        if (cmd === "notes_trash") {
+          trashedNoteIds.push(String(args.id ?? ""));
+          return null;
         }
         if (cmd === "copy_sensitive_text_to_clipboard") {
           copiedTexts.push(String(args.text ?? ""));
@@ -481,5 +497,32 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
     expect(host.textContent).toContain("Çok Bloklu Kod");
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await flushUi(20);
+
+    // 21. Pano tab: expand clip -> Entity chip ("Link") & Transform chip ("BÜYÜK") paste cleanly
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    await flushUi(20);
+    const expandClipBtn = host.querySelector(
+      '.p-item .p-clip-actions button[aria-expanded="false"]',
+    ) as HTMLButtonElement;
+    expandClipBtn?.click();
+    await flushUi(20);
+    (host.querySelector('[data-testid="popup-entity-chip-url"]') as HTMLButtonElement)?.click();
+    await flushUi(25);
+    expect(pastedTexts).toContain("https://ornek.com/pay");
+    (host.querySelector('[data-testid="popup-tx-chip-upper"]') as HTMLButtonElement)?.click();
+    await flushUi(25);
+    expect(pastedTexts).toContain("FATURA HTTPS://ORNEK.COM/PAY MAİL: DESTEK@ORNEK.COM");
+
+    // 22. Context menu "Paste Once & Trash" + Ctrl+Enter in template prompt
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    await flushUi(20);
+    const firstNoteMain = host.querySelector(".p-note-card .p-item-main") as HTMLButtonElement;
+    firstNoteMain?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, clientX: 50, clientY: 50 }),
+    );
+    await flushUi(20);
+    (host.querySelector('[data-testid="popup-ctx-note-burn"]') as HTMLButtonElement)?.click();
+    await flushUi(30);
+    expect(trashedNoteIds).toContain("n-work-1");
   });
 });

@@ -1028,6 +1028,12 @@ export const TRANSLATION_KEYS = [
   "popup.txTrim",
   "settings.livePreviewLabel",
   "settings.livePreviewSample",
+  "popup.entityIban",
+  "popup.entityUrl",
+  "popup.entityEmail",
+  "popup.entityPhone",
+  "popup.onboardCloudBtn",
+  "popup.onboardCloudDone",
 ] as const;
 
 export type TranslationKey = (typeof TRANSLATION_KEYS)[number];

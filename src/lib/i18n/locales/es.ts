@@ -989,4 +989,10 @@ export const es: LocaleDictionary = {
   "popup.txTrim": "Limpiar",
   "settings.livePreviewLabel": "Vista previa en vivo",
   "settings.livePreviewSample": "Acceso rápido Alt+C · Nota seleccionada",
+  "popup.entityEmail": "Correo",
+  "popup.entityIban": "IBAN",
+  "popup.entityPhone": "Tel",
+  "popup.entityUrl": "Enlace",
+  "popup.onboardCloudBtn": "2. Vincular copia en la nube",
+  "popup.onboardCloudDone": "Copia en la nube lista",
 };

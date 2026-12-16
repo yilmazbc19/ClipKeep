@@ -980,4 +980,10 @@ export const ar: LocaleDictionary = {
   "popup.txTrim": "تنظيف",
   "settings.livePreviewLabel": "معاينة المظهر",
   "settings.livePreviewSample": "Alt+C وصول سريع · الملاحظة المحددة",
+  "popup.entityEmail": "بريد",
+  "popup.entityIban": "IBAN",
+  "popup.entityPhone": "هاتف",
+  "popup.entityUrl": "رابط",
+  "popup.onboardCloudBtn": "2. ربط النسخ السحابي",
+  "popup.onboardCloudDone": "النسخ السحابي جاهز",
 };

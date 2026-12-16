@@ -993,4 +993,10 @@ export const fr: LocaleDictionary = {
   "popup.txTrim": "Nettoyer",
   "settings.livePreviewLabel": "Aperçu du thème",
   "settings.livePreviewSample": "Accès rapide Alt+C · Note sélectionnée",
+  "popup.entityEmail": "E-mail",
+  "popup.entityIban": "IBAN",
+  "popup.entityPhone": "Tél",
+  "popup.entityUrl": "Lien",
+  "popup.onboardCloudBtn": "2. Lier sauvegarde cloud",
+  "popup.onboardCloudDone": "Sauvegarde cloud prête",
 };
