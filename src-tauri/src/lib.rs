@@ -1126,8 +1126,9 @@ fn dispatch_open_popup_for_trigger(
         }
         let _ = handle.emit("panom://popup-context-refresh", ());
         if open_kbd_mode {
+            // Activate the popup window so keyboard input goes to MiniPopup (not the target app),
+            // while MiniPopup keeps focus on the notes list rather than the search input.
             windows_mgr::set_popup_search_focus(&handle, true);
-            let _ = handle.emit("panom://popup-focus-search", ());
         }
     });
 }

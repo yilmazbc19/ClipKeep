@@ -1,0 +1,133 @@
+export interface CategoryFrecencyEntry {
+  score: number;
+  updatedAt: number;
+}
+
+export interface CategoryMemoryState {
+  lastCategoryId: string | null;
+  lastUsedAt: number;
+  scores: Record<string, CategoryFrecencyEntry>;
+}
+
+const STORAGE_KEY_PREFIX = "panom_popup_cat_frecency_v1";
+const HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
+const LAST_USED_FRESH_MS = 4 * 60 * 60 * 1000;
+
+let activeProfileId = "default";
+
+export function setActiveCategoryMemoryProfile(profileId: string | null | undefined): void {
+  const next = profileId?.trim();
+  activeProfileId = next && next.length > 0 ? next : "default";
+}
+
+function getStorageKey(): string {
+  return activeProfileId === "default"
+    ? STORAGE_KEY_PREFIX
+    : `${STORAGE_KEY_PREFIX}:${activeProfileId}`;
+}
+
+function emptyState(): CategoryMemoryState {
+  return {
+    lastCategoryId: null,
+    lastUsedAt: 0,
+    scores: {},
+  };
+}
+
+export function loadCategoryMemory(): CategoryMemoryState {
+  try {
+    const raw = globalThis.localStorage?.getItem(getStorageKey());
+    if (!raw) return emptyState();
+    const parsed = JSON.parse(raw) as Partial<CategoryMemoryState>;
+    if (!parsed || typeof parsed !== "object") return emptyState();
+    return {
+      lastCategoryId: typeof parsed.lastCategoryId === "string" ? parsed.lastCategoryId : null,
+      lastUsedAt: typeof parsed.lastUsedAt === "number" ? parsed.lastUsedAt : 0,
+      scores:
+        parsed.scores && typeof parsed.scores === "object"
+          ? (parsed.scores as Record<string, CategoryFrecencyEntry>)
+          : {},
+    };
+  } catch {
+    return emptyState();
+  }
+}
+
+export function saveCategoryMemory(state: CategoryMemoryState): void {
+  try {
+    globalThis.localStorage?.setItem(getStorageKey(), JSON.stringify(state));
+  } catch {
+    // ignore storage quota/sandbox errors
+  }
+}
+
+export function decayScore(entry: CategoryFrecencyEntry | undefined, nowMs: number): number {
+  if (!entry || entry.score <= 0) return 0;
+  const dt = Math.max(0, nowMs - entry.updatedAt);
+  return entry.score * Math.exp((-Math.LN2 * dt) / HALF_LIFE_MS);
+}
+
+/**
+ * Records category interaction: switching tabs uses a light weight (0.25),
+ * while pasting or opening a note in that category uses a full weight (1.0).
+ */
+export function recordCategoryUse(catId: string, weight = 1.0, nowMs = Date.now()): void {
+  if (!catId || catId === "pano") return;
+  const state = loadCategoryMemory();
+  const decayed = decayScore(state.scores[catId], nowMs);
+  state.lastCategoryId = catId;
+  state.lastUsedAt = nowMs;
+  state.scores[catId] = {
+    score: decayed + Math.max(0.05, weight),
+    updatedAt: nowMs,
+  };
+  saveCategoryMemory(state);
+}
+
+/**
+ * Picks the initial category on popup open:
+ * - If the last-used category is still valid and fresh (< 4h), returns it.
+ * - Otherwise, picks the valid category with the highest time-decayed frecency score.
+ * - Falls back to the first note category (or "pano" if no categories exist).
+ */
+export function pickInitialCategoryId(
+  categories: readonly { id: string }[],
+  nowMs = Date.now(),
+): string {
+  const validIds = new Set(categories.map((c) => c.id));
+
+  const state = loadCategoryMemory();
+  const lastId = state.lastCategoryId;
+  if (lastId && validIds.has(lastId) && nowMs - state.lastUsedAt <= LAST_USED_FRESH_MS) {
+    return lastId;
+  }
+
+  let bestId: string | null = null;
+  let bestScore = 0;
+  for (const cat of categories) {
+    const s = decayScore(state.scores[cat.id], nowMs);
+    if (s > bestScore) {
+      bestScore = s;
+      bestId = cat.id;
+    }
+  }
+  if (bestId) return bestId;
+  if (lastId && validIds.has(lastId)) return lastId;
+  return categories[0]?.id ?? "pano";
+}
+
+/**
+ * Stable-sorts notes so context-matched and pinned notes surface first
+ * without disturbing relative order within the same tier.
+ */
+export function sortNotesByContextAndPin<T extends { isPinned: boolean }>(
+  notes: readonly T[],
+  matchesContext: (note: T) => boolean,
+): T[] {
+  if (notes.length <= 1) return [...notes];
+  return [...notes].sort((a, b) => {
+    const scoreA = (matchesContext(a) ? 2 : 0) + (a.isPinned ? 1 : 0);
+    const scoreB = (matchesContext(b) ? 2 : 0) + (b.isPinned ? 1 : 0);
+    return scoreB - scoreA;
+  });
+}

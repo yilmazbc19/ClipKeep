@@ -326,9 +326,17 @@ fn arm_popup_keyboard_handler(app: &AppHandle, state: &AppState) {
                 }
                 PopupKeyAction::ArrowUp
                 | PopupKeyAction::ArrowDown
+                | PopupKeyAction::PrevCategory
+                | PopupKeyAction::NextCategory
                 | PopupKeyAction::Home
                 | PopupKeyAction::End
                 | PopupKeyAction::Back
+                | PopupKeyAction::TogglePeek
+                | PopupKeyAction::TogglePinSelected
+                | PopupKeyAction::TrashSelected
+                | PopupKeyAction::SaveClipAsNote
+                | PopupKeyAction::PasteAllBlocks
+                | PopupKeyAction::StartTabChain
                 | PopupKeyAction::Confirm { .. } => {
                     #[derive(Clone, Serialize)]
                     #[serde(rename_all = "camelCase")]
@@ -340,9 +348,17 @@ fn arm_popup_keyboard_handler(app: &AppHandle, state: &AppState) {
                     let (act, plain, enter) = match action {
                         PopupKeyAction::ArrowUp => ("arrowUp", false, false),
                         PopupKeyAction::ArrowDown => ("arrowDown", false, false),
+                        PopupKeyAction::PrevCategory => ("prevCategory", false, false),
+                        PopupKeyAction::NextCategory => ("nextCategory", false, false),
                         PopupKeyAction::Home => ("home", false, false),
                         PopupKeyAction::End => ("end", false, false),
                         PopupKeyAction::Back => ("back", false, false),
+                        PopupKeyAction::TogglePeek => ("togglePeek", false, false),
+                        PopupKeyAction::TogglePinSelected => ("togglePin", false, false),
+                        PopupKeyAction::TrashSelected => ("trash", false, false),
+                        PopupKeyAction::SaveClipAsNote => ("saveNote", false, false),
+                        PopupKeyAction::PasteAllBlocks => ("pasteAll", false, false),
+                        PopupKeyAction::StartTabChain => ("tabChain", false, false),
                         PopupKeyAction::Confirm {
                             plain_text_only,
                             with_enter,
@@ -740,9 +756,17 @@ fn arm_snippet_picker_kbd(app: &AppHandle, state: &AppState) {
                     }
                 }
                 PopupKeyAction::FocusSearch
+                | PopupKeyAction::PrevCategory
+                | PopupKeyAction::NextCategory
                 | PopupKeyAction::Home
                 | PopupKeyAction::End
-                | PopupKeyAction::Back => {}
+                | PopupKeyAction::Back
+                | PopupKeyAction::TogglePeek
+                | PopupKeyAction::TogglePinSelected
+                | PopupKeyAction::TrashSelected
+                | PopupKeyAction::SaveClipAsNote
+                | PopupKeyAction::PasteAllBlocks
+                | PopupKeyAction::StartTabChain => {}
             }
         }),
     );

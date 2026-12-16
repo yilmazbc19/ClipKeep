@@ -148,9 +148,17 @@ pub enum PopupKeyAction {
     TogglePrivacyBlur,
     ArrowUp,
     ArrowDown,
+    PrevCategory,
+    NextCategory,
     Home,
     End,
     Back,
+    TogglePeek,
+    TogglePinSelected,
+    TrashSelected,
+    SaveClipAsNote,
+    PasteAllBlocks,
+    StartTabChain,
     Confirm {
         plain_text_only: bool,
         with_enter: bool,
@@ -233,7 +241,9 @@ pub fn classify_picker_key_with_mods(
 /// - `Alt+B`: toggle privacy blur even when search box is focused
 /// - `Ctrl+1..9`: instant paste+Enter slot even while typing in search box
 /// - Unfocused mode (`search_focus_active == false`): `1..9` (+Shift=plain), `ArrowUp/Down`,
-///   `Home/End`, `ArrowLeft`/`Backspace` (back), `Enter` (+Shift=plain, +Ctrl=autoEnter)
+///   `ArrowLeft/Right` (category switch), `Home/End`, `Backspace` (back),
+///   `Space` (peek), `P` (pin), `Delete` (trash), `Ctrl+S`/`Ctrl+N` (save clip as note),
+///   `Enter` (+Shift=plain, +Ctrl=autoEnter, +Alt=pasteAll, +Ctrl+Shift=tabChain)
 #[allow(clippy::fn_params_excessive_bools)]
 #[must_use]
 pub fn classify_popup_key_with_mods(
@@ -247,6 +257,9 @@ pub fn classify_popup_key_with_mods(
     if vk == 0x42 && alt_held && !ctrl_held && !shift_held && !win_held {
         return Some(PopupKeyAction::TogglePrivacyBlur);
     }
+    if vk == 0x0D && alt_held && !ctrl_held && !shift_held && !win_held && !search_focus_active {
+        return Some(PopupKeyAction::PasteAllBlocks);
+    }
     if alt_held || win_held {
         return None;
     }
@@ -255,10 +268,16 @@ pub fn classify_popup_key_with_mods(
             return Some(slot);
         }
         if !search_focus_active && vk == 0x0D {
+            if shift_held {
+                return Some(PopupKeyAction::StartTabChain);
+            }
             return Some(PopupKeyAction::Confirm {
-                plain_text_only: shift_held,
+                plain_text_only: false,
                 with_enter: true,
             });
+        }
+        if !search_focus_active && !shift_held && (vk == 0x53 || vk == 0x4E) {
+            return Some(PopupKeyAction::SaveClipAsNote);
         }
         return None;
     }
@@ -268,9 +287,14 @@ pub fn classify_popup_key_with_mods(
     match vk {
         0x26 => Some(PopupKeyAction::ArrowUp),
         0x28 => Some(PopupKeyAction::ArrowDown),
+        0x25 => Some(PopupKeyAction::PrevCategory),
+        0x27 => Some(PopupKeyAction::NextCategory),
         0x24 => Some(PopupKeyAction::Home),
         0x23 => Some(PopupKeyAction::End),
-        0x25 | 0x08 => Some(PopupKeyAction::Back),
+        0x08 => Some(PopupKeyAction::Back),
+        0x20 if !shift_held => Some(PopupKeyAction::TogglePeek),
+        0x50 if !shift_held => Some(PopupKeyAction::TogglePinSelected),
+        0x2E if !shift_held => Some(PopupKeyAction::TrashSelected),
         0x0D => Some(PopupKeyAction::Confirm {
             plain_text_only: shift_held,
             with_enter: false,
@@ -1764,7 +1788,39 @@ mod tests {
         );
         assert_eq!(
             classify_popup_key_with_mods(0x25, false, false, false, false, false),
+            Some(PopupKeyAction::PrevCategory)
+        );
+        assert_eq!(
+            classify_popup_key_with_mods(0x27, false, false, false, false, false),
+            Some(PopupKeyAction::NextCategory)
+        );
+        assert_eq!(
+            classify_popup_key_with_mods(0x08, false, false, false, false, false),
             Some(PopupKeyAction::Back)
+        );
+        assert_eq!(
+            classify_popup_key_with_mods(0x20, false, false, false, false, false),
+            Some(PopupKeyAction::TogglePeek)
+        );
+        assert_eq!(
+            classify_popup_key_with_mods(0x50, false, false, false, false, false),
+            Some(PopupKeyAction::TogglePinSelected)
+        );
+        assert_eq!(
+            classify_popup_key_with_mods(0x2E, false, false, false, false, false),
+            Some(PopupKeyAction::TrashSelected)
+        );
+        assert_eq!(
+            classify_popup_key_with_mods(0x53, false, true, false, false, false),
+            Some(PopupKeyAction::SaveClipAsNote)
+        );
+        assert_eq!(
+            classify_popup_key_with_mods(0x0D, false, false, true, false, false),
+            Some(PopupKeyAction::PasteAllBlocks)
+        );
+        assert_eq!(
+            classify_popup_key_with_mods(0x0D, true, true, false, false, false),
+            Some(PopupKeyAction::StartTabChain)
         );
         assert_eq!(
             classify_popup_key_with_mods(0x0D, false, true, false, false, false),

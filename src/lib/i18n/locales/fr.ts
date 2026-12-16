@@ -944,4 +944,6 @@ export const fr: LocaleDictionary = {
   "popup.emptyFilteredNotes": "Aucune note dans ce filtre",
   "popup.footerPrivacyToggle": "Flou de confidentialité (Alt+B)",
   "popup.duplicateSuffix": "(Copie)",
+  "popup.kbdHintLeft": "↑↓ Naviguer · ←→ Catégorie · ↵ Coller · 1–9 Rapide",
+  "popup.kbdHintRight": "/ Chercher · Space Aperçu · Alt+↵ Tout",
 };

@@ -932,4 +932,6 @@ export const ko: LocaleDictionary = {
   "popup.emptyFilteredNotes": "이 필터에 메모가 없습니다",
   "popup.footerPrivacyToggle": "개인정보 흐림 (Alt+B)",
   "popup.duplicateSuffix": "(복사본)",
+  "popup.kbdHintLeft": "↑↓ 이동 · ←→ 카테고리 · ↵ 붙여넣기 · 1–9 빠른",
+  "popup.kbdHintRight": "/ 검색 · Space 미리보기 · Alt+↵ 전체",
 };

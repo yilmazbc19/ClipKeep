@@ -109,6 +109,12 @@ import {
   tableToJsonAndSql,
 } from "../lib/panomEngines";
 import {
+  pickInitialCategoryId,
+  recordCategoryUse,
+  setActiveCategoryMemoryProfile,
+  sortNotesByContextAndPin,
+} from "../lib/popupCategoryMemory";
+import {
   clearRememberedTemplatePrompts,
   formatTabChainOutcomeMessage,
   isSensitivePromptField,
@@ -267,7 +273,8 @@ export function MiniPopup() {
     inlineEditNoteId() !== null ||
     quickNoteOpen() ||
     editingClipId() !== null ||
-    popupPrompt() !== null;
+    popupPrompt() !== null ||
+    unlockModalNote() !== null;
 
   const syncPopupInputFocusOnBlur = () => {
     setTimeout(() => {
@@ -498,7 +505,9 @@ export function MiniPopup() {
     setExpandedClipIds({});
     setResolvedClipTexts({});
     setOpenNoteId(null);
-    setActiveCatId(categories()[0]?.id ?? "");
+    setSelectedIdx(0);
+    setActiveCatId(pickInitialCategoryId(categories()));
+    scrollActiveCategoryIntoView();
     if (popupPrompt()) {
       setPopupPrompt(null);
       void setPopupSearchFocus(false);
@@ -515,8 +524,34 @@ export function MiniPopup() {
 
   let catStripRef: HTMLDivElement | undefined;
   let searchInputRef: HTMLInputElement | undefined;
+  let unlockInputRef: HTMLInputElement | undefined;
   let lastBackendFolders: FolderRecord[] = [];
   let lastBackendClips: DecryptedClipSummary[] = [];
+  const cachedNoteBlocks = new Map<
+    string,
+    { updatedAt: number; isLocked: boolean; blocks: PopBlock[] }
+  >();
+
+  const openUnlockModalForNote = (n: PopNote) => {
+    setUnlockPin("");
+    setUnlockModalNote(n);
+    if (inTauri) void setPopupSearchFocus(true);
+    setTimeout(() => unlockInputRef?.focus(), 20);
+  };
+
+  const closeUnlockModal = () => {
+    setUnlockModalNote(null);
+    syncPopupInputFocusOnBlur();
+  };
+
+  const scrollActiveCategoryIntoView = () => {
+    setTimeout(() => {
+      catStripRef?.querySelector(".cat-chip.active")?.scrollIntoView?.({
+        block: "nearest",
+        inline: "nearest",
+      });
+    }, 0);
+  };
 
   const formatPopupListsFromCache = () => {
     if (inTauri) {
@@ -531,7 +566,7 @@ export function MiniPopup() {
         activeCatId() !== "pano" &&
         (!activeCatId() || !nextCats.some((c) => c.id === activeCatId()))
       ) {
-        setActiveCatId(nextCats[0]?.id ?? "");
+        setActiveCatId(pickInitialCategoryId(nextCats));
       }
       setClips(
         lastBackendClips.map((c) => ({
@@ -685,8 +720,8 @@ export function MiniPopup() {
 
       if (ctx) {
         setPopupCtx(ctx);
-        if (ctx.searchFocusActive) {
-          setTimeout(() => searchInputRef?.focus(), 25);
+        if (ctx.searchFocusActive && document.activeElement !== searchInputRef) {
+          setTimeout(() => popupBodyRef?.focus({ preventScroll: true }), 15);
         }
       }
       const isUnlocked = diag ? diag.vaultUnlocked : vaultUnlocked();
@@ -708,22 +743,27 @@ export function MiniPopup() {
             )
           : backendClips;
 
+      const detectedProfileId = backendNotes.find((n) => Boolean(n.profileId))?.profileId;
+      if (detectedProfileId) setActiveCategoryMemoryProfile(detectedProfileId);
+
       lastBackendFolders = folders;
       lastBackendClips = hydratedClips;
       formatPopupListsFromCache();
 
       const mappedNotes: PopNote[] = await Promise.all(
         backendNotes.map(async (n) => {
-          const blks = await storageReadNoteBlocks(n.id).catch(() => []);
-          return {
-            id: n.id,
-            categoryId: n.folderId ?? folders[0]?.id ?? "genel",
-            title: n.title,
-            isLocked: n.isLocked,
-            isPinned: Boolean(n.isPinned),
-            domains: n.targetDomains ?? [],
-            tags: n.tags ?? [],
-            blocks:
+          const cached = cachedNoteBlocks.get(n.id);
+          let resolvedBlocks: PopBlock[];
+          if (
+            cached &&
+            cached.updatedAt === n.updatedAt &&
+            cached.isLocked === n.isLocked &&
+            (!n.isLocked || vaultUnlocked() || unlockedNoteIds()[n.id])
+          ) {
+            resolvedBlocks = cached.blocks;
+          } else {
+            const blks = await storageReadNoteBlocks(n.id).catch(() => []);
+            resolvedBlocks =
               blks.length > 0
                 ? blks.map((b) => ({
                     id: b.id,
@@ -742,7 +782,22 @@ export function MiniPopup() {
                       locked: n.isLocked,
                       isChecked: null,
                     },
-                  ],
+                  ];
+            cachedNoteBlocks.set(n.id, {
+              updatedAt: n.updatedAt,
+              isLocked: n.isLocked,
+              blocks: resolvedBlocks,
+            });
+          }
+          return {
+            id: n.id,
+            categoryId: n.folderId ?? folders[0]?.id ?? "genel",
+            title: n.title,
+            isLocked: n.isLocked,
+            isPinned: Boolean(n.isPinned),
+            domains: n.targetDomains ?? [],
+            tags: n.tags ?? [],
+            blocks: resolvedBlocks,
           };
         }),
       );
@@ -783,6 +838,7 @@ export function MiniPopup() {
       void Promise.all([
         listen("panom://popup-context-refresh", () => {
           resetTransientPopupState();
+          setTimeout(() => popupBodyRef?.focus({ preventScroll: true }), 15);
           void hydratePopup();
         }),
         listen("panom://popup-hidden", () => {
@@ -817,29 +873,30 @@ export function MiniPopup() {
           },
         ),
         listen<{
-          action: "arrowUp" | "arrowDown" | "home" | "end" | "back" | "confirm";
+          action:
+            | "arrowUp"
+            | "arrowDown"
+            | "prevCategory"
+            | "nextCategory"
+            | "home"
+            | "end"
+            | "back"
+            | "togglePeek"
+            | "togglePin"
+            | "trash"
+            | "saveNote"
+            | "pasteAll"
+            | "tabChain"
+            | "confirm";
           plainTextOnly?: boolean;
           withEnter?: boolean;
         }>("panom://popup-nav-key", (ev) => {
           const p = ev.payload;
           if (!p) return;
-          if (p.action === "back") {
-            handleBackNavigation();
-            return;
-          }
-          if (clipCtxMenu() || noteCtxMenu() || unlockModalNote()) return;
-          const count = visibleNavCount();
-          if (count <= 0) return;
-          if (p.action === "arrowDown") moveSelection(1, count);
-          else if (p.action === "arrowUp") moveSelection(-1, count);
-          else if (p.action === "home") setSelectionEdge(0);
-          else if (p.action === "end") setSelectionEdge(count - 1);
-          else if (p.action === "confirm") {
-            void triggerNavIndex(selectedIdx(), {
-              plainTextOnly: Boolean(p.plainTextOnly),
-              autoEnter: Boolean(p.withEnter),
-            });
-          }
+          handlePopupNavAction(p.action, {
+            plainTextOnly: Boolean(p.plainTextOnly),
+            autoEnter: Boolean(p.withEnter),
+          });
         }),
         listen<{ config?: { maxHistoryItems?: number }; clipboardCount?: number } | null>(
           "panom://storage-config-updated",
@@ -857,6 +914,7 @@ export function MiniPopup() {
           clearRememberedTemplatePrompts();
           clearThumbnailCache();
           clearFullClipCache();
+          cachedNoteBlocks.clear();
           setVaultUnlocked(false);
           resetTransientPopupState();
           setUnlockedNoteIds({});
@@ -864,9 +922,16 @@ export function MiniPopup() {
           setTotps([]);
           void hydratePopup();
         }),
-        listen("panom://notes-updated", () => void hydratePopup()),
-        listen("panom://profile-changed", () => {
+        listen("panom://notes-updated", () => {
+          cachedNoteBlocks.clear();
+          void hydratePopup();
+        }),
+        listen<{ profileId?: string } | null>("panom://profile-changed", (ev) => {
           clearFullClipCache();
+          cachedNoteBlocks.clear();
+          if (ev.payload?.profileId) {
+            setActiveCategoryMemoryProfile(ev.payload.profileId);
+          }
           resetTransientPopupState();
           void hydratePopup();
         }),
@@ -910,7 +975,7 @@ export function MiniPopup() {
       } else if (favCtxMenu()) setFavCtxMenu(null);
       else if (noteCtxMenu()) setNoteCtxMenu(null);
       else if (clipCtxMenu()) setClipCtxMenu(null);
-      else if (unlockModalNote()) setUnlockModalNote(null);
+      else if (unlockModalNote()) closeUnlockModal();
       else if (quickSession()) {
         setQuickSession(null);
         void transformsCloseQuickActions().catch(() => {});
@@ -931,8 +996,181 @@ export function MiniPopup() {
         syncPopupInputFocusOnBlur();
       } else if (openNoteId()) {
         setOpenNoteId(null);
+      } else if (searchQuery().trim().length > 0 || document.activeElement === searchInputRef) {
+        setSearchQuery("");
+        searchInputRef?.blur();
+        popupBodyRef?.focus({ preventScroll: true });
       } else {
         hidePopupAndClear();
+      }
+    };
+
+    const switchCategory = (delta: -1 | 1) => {
+      const order = [...categories().map((c) => c.id), "pano"];
+      if (order.length === 0) return;
+      const curIdx = order.indexOf(activeCatId());
+      const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + order.length) % order.length;
+      const nextId = order[nextIdx];
+      if (!nextId) return;
+      setOpenNoteId(null);
+      if (noteFilter() !== "all") setNoteFilter("all");
+      setActiveCatId(nextId);
+      setSelectedIdx(0);
+      recordCategoryUse(nextId, 0.25);
+      scrollActiveCategoryIntoView();
+    };
+
+    const getSelectedNote = (): PopNote | null => {
+      const on = openNoteObj();
+      if (on) return on;
+      const idx = selectedIdx();
+      if (isSearchActive()) {
+        const m = searchMatches()[idx];
+        return m?.kind === "note" ? m.item : null;
+      }
+      if (activeCatId() !== "pano") {
+        return visibleCatNotes()[idx] ?? null;
+      }
+      return null;
+    };
+
+    const getSelectedClip = (): PopClip | null => {
+      const idx = selectedIdx();
+      if (isSearchActive()) {
+        const m = searchMatches()[idx];
+        return m?.kind === "clip" ? m.item : null;
+      }
+      if (activeCatId() === "pano" && clipFilter() !== "totp") {
+        return renderedVisibleClips()[idx] ?? null;
+      }
+      return null;
+    };
+
+    const handlePopupNavAction = (
+      action:
+        | "arrowUp"
+        | "arrowDown"
+        | "prevCategory"
+        | "nextCategory"
+        | "home"
+        | "end"
+        | "back"
+        | "togglePeek"
+        | "togglePin"
+        | "trash"
+        | "saveNote"
+        | "pasteAll"
+        | "tabChain"
+        | "confirm",
+      opts?: { plainTextOnly?: boolean; autoEnter?: boolean },
+    ) => {
+      if (action === "back") {
+        handleBackNavigation();
+        return;
+      }
+      if (clipCtxMenu() || noteCtxMenu() || unlockModalNote()) return;
+      if (action === "prevCategory") {
+        switchCategory(-1);
+        return;
+      }
+      if (action === "nextCategory") {
+        switchCategory(1);
+        return;
+      }
+      if (action === "togglePeek") {
+        const on = openNoteObj();
+        if (on) {
+          const blk = on.blocks[selectedIdx()];
+          if (blk) {
+            if (!canReadPopBlock(on, blk)) {
+              openUnlockModalForNote(on);
+            } else {
+              togglePeekBlock(blk.id);
+            }
+          }
+          return;
+        }
+        const n = getSelectedNote();
+        if (n) {
+          if (isPopNoteLocked(n)) {
+            openUnlockModalForNote(n);
+            return;
+          }
+          setExpandedNoteIds((prev) => ({ ...prev, [n.id]: !prev[n.id] }));
+          return;
+        }
+        const c = getSelectedClip();
+        if (c) {
+          setExpandedClipIds((prev) => ({ ...prev, [c.id]: !prev[c.id] }));
+        }
+        return;
+      }
+      if (action === "togglePin") {
+        const n = getSelectedNote();
+        if (n) {
+          void togglePinPopupNote(n);
+          return;
+        }
+        const c = getSelectedClip();
+        if (c) void togglePinPopupClip(c);
+        return;
+      }
+      if (action === "trash") {
+        const n = getSelectedNote();
+        if (n) {
+          void trashPopupNoteWithUndo(n);
+          return;
+        }
+        const c = getSelectedClip();
+        if (c && inTauri) {
+          void storageDeleteClip(c.id)
+            .then(() => refreshPopupClipsOnly())
+            .catch((e) => toast(formatIpcError(e)));
+        }
+        return;
+      }
+      if (action === "saveNote") {
+        const c = getSelectedClip();
+        if (c && inTauri) {
+          const preferred = pickInitialCategoryId(categories());
+          const targetFolderId =
+            preferred && preferred !== "pano" ? preferred : (categories()[0]?.id ?? null);
+          const targetFolderName =
+            categories().find((cat) => cat.id === targetFolderId)?.name ??
+            t("popup.quickNoteShortBtn");
+          void storageCreateNoteFromClips({ clipIds: [c.id], folderId: targetFolderId })
+            .then(async () => {
+              if (targetFolderId) recordCategoryUse(targetFolderId, 0.5);
+              await hydratePopup();
+              toast(
+                t("popup.clipDroppedFolderToast", {
+                  folder: targetFolderName,
+                }),
+              );
+            })
+            .catch((e) => toast(formatIpcError(e)));
+        }
+        return;
+      }
+      if (action === "pasteAll") {
+        const n = getSelectedNote();
+        if (n) void pasteAllFromPopupNote(n);
+        return;
+      }
+      if (action === "tabChain") {
+        const n = getSelectedNote();
+        if (n) void startQueueFromPopupNote(n);
+        return;
+      }
+
+      const count = visibleNavCount();
+      if (count <= 0) return;
+      if (action === "arrowDown") moveSelection(1, count);
+      else if (action === "arrowUp") moveSelection(-1, count);
+      else if (action === "home") setSelectionEdge(0);
+      else if (action === "end") setSelectionEdge(count - 1);
+      else if (action === "confirm") {
+        void triggerNavIndex(selectedIdx(), opts);
       }
     };
 
@@ -970,33 +1208,93 @@ export function MiniPopup() {
       const nonSearchInputFocused = inputFocused && !searchFocused;
       if (nonSearchInputFocused) return;
 
+      if (e.key === "/" && !inputFocused && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        searchInputRef?.focus();
+        return;
+      }
       const count = visibleNavCount();
+      const searchEmptyFocused = searchFocused && searchQuery().length === 0;
       if (e.key === "ArrowDown" && count > 0) {
         e.preventDefault();
-        moveSelection(1, count);
+        handlePopupNavAction("arrowDown");
         return;
       }
       if (e.key === "ArrowUp" && count > 0) {
         e.preventDefault();
-        moveSelection(-1, count);
+        handlePopupNavAction("arrowUp");
+        return;
+      }
+      if (e.key === "ArrowLeft" && (!inputFocused || searchEmptyFocused)) {
+        e.preventDefault();
+        if (searchEmptyFocused) {
+          searchInputRef?.blur();
+          if (inTauri) void setPopupSearchFocus(false);
+        }
+        handlePopupNavAction("prevCategory");
+        return;
+      }
+      if (e.key === "ArrowRight" && (!inputFocused || searchEmptyFocused)) {
+        e.preventDefault();
+        if (searchEmptyFocused) {
+          searchInputRef?.blur();
+          if (inTauri) void setPopupSearchFocus(false);
+        }
+        handlePopupNavAction("nextCategory");
         return;
       }
       if (e.key === "Home" && !inputFocused && count > 0) {
         e.preventDefault();
-        setSelectionEdge(0);
+        handlePopupNavAction("home");
         return;
       }
       if (e.key === "End" && !inputFocused && count > 0) {
         e.preventDefault();
-        setSelectionEdge(count - 1);
+        handlePopupNavAction("end");
         return;
       }
-      if ((e.key === "Backspace" || e.key === "ArrowLeft") && !inputFocused) {
+      if (e.key === "Backspace" && !inputFocused) {
         e.preventDefault();
-        handleBackNavigation();
+        handlePopupNavAction("back");
+        return;
+      }
+      if (e.key === " " && !inputFocused && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        handlePopupNavAction("togglePeek");
+        return;
+      }
+      if (e.key.toLowerCase() === "p" && !inputFocused && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        handlePopupNavAction("togglePin");
+        return;
+      }
+      if (e.key === "Delete" && !inputFocused && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        handlePopupNavAction("trash");
+        return;
+      }
+      if (
+        (e.key.toLowerCase() === "s" || e.key.toLowerCase() === "n") &&
+        e.ctrlKey &&
+        !e.shiftKey &&
+        !e.altKey &&
+        !inputFocused
+      ) {
+        e.preventDefault();
+        handlePopupNavAction("saveNote");
         return;
       }
       if (e.key === "Enter") {
+        if (e.altKey && !e.ctrlKey && !e.shiftKey && !inputFocused) {
+          e.preventDefault();
+          handlePopupNavAction("pasteAll");
+          return;
+        }
+        if (e.ctrlKey && e.shiftKey && !e.altKey && !inputFocused) {
+          e.preventDefault();
+          handlePopupNavAction("tabChain");
+          return;
+        }
         const lowQuery = searchQuery().trim().toLowerCase();
         if (
           lowQuery === "/ocr" ||
@@ -1338,15 +1636,17 @@ export function MiniPopup() {
   const visibleCatNotes = createMemo(() => {
     const base = catNotesAll();
     const f = noteFilter();
-    if (f === "all") return base;
-    if (f === "pinned") return base.filter((n) => n.isPinned);
-    if (f === "todo") return base.filter((n) => n.blocks.some((b) => b.type === "todo"));
-    if (f === "secret") {
-      return base.filter(
+    let filtered = base;
+    if (f === "pinned") filtered = base.filter((n) => n.isPinned);
+    else if (f === "todo") filtered = base.filter((n) => n.blocks.some((b) => b.type === "todo"));
+    else if (f === "secret") {
+      filtered = base.filter(
         (n) => n.isLocked || n.blocks.some((b) => b.locked || b.type === "secret"),
       );
+    } else if (f === "context") {
+      filtered = base.filter((n) => noteMatchesContext(n));
     }
-    return base.filter((n) => noteMatchesContext(n));
+    return sortNotesByContextAndPin(filtered, noteMatchesContext);
   });
 
   const isContextMatchedTotp = (rec: TotpLiveRecord): boolean => {
@@ -2212,6 +2512,7 @@ export function MiniPopup() {
       return;
     }
     setActiveCatId(n.categoryId);
+    recordCategoryUse(n.categoryId, 1.0);
     setOpenNoteId(n.id);
     if (inTauri) void stickySessionStart(n.id).catch(() => {});
   };
@@ -2234,6 +2535,7 @@ export function MiniPopup() {
       return;
     }
     setActiveCatId(n.categoryId);
+    recordCategoryUse(n.categoryId, 1.0);
     setOpenNoteId(n.id);
     if (inTauri) void stickySessionStart(n.id).catch(() => {});
   };
@@ -2510,6 +2812,7 @@ export function MiniPopup() {
       return;
     }
     if (activeCatId() === "pano") {
+      recordCategoryUse("pano", 1.0);
       if (clipFilter() === "totp") {
         const rec = totps()[idx];
         if (rec) await pasteTotpFromPopup(rec, Boolean(opts?.autoEnter));
@@ -2522,7 +2825,10 @@ export function MiniPopup() {
       return;
     }
     const n = visibleCatNotes()[idx];
-    if (n) openNoteFromPopup(n, opts);
+    if (n) {
+      recordCategoryUse(n.categoryId, 1.0);
+      openNoteFromPopup(n, opts);
+    }
   };
 
   const createJoinedNoteFromSelection = async () => {
@@ -3358,9 +3664,11 @@ export function MiniPopup() {
                 aria-pressed={activeCatId() === "pano" && !openNoteId()}
                 onClick={() => {
                   if (activeCatId() === "pano" && !openNoteId()) {
-                    setActiveCatId(categories()[0]?.id ?? "");
+                    const nextId = pickInitialCategoryId(categories());
+                    setActiveCatId(nextId === "pano" ? (categories()[0]?.id ?? "") : nextId);
                   } else {
                     setActiveCatId("pano");
+                    recordCategoryUse("pano", 0.25);
                     setOpenNoteId(null);
                   }
                 }}
@@ -3482,6 +3790,7 @@ export function MiniPopup() {
                     }}
                     onClick={() => {
                       setActiveCatId(c.id);
+                      recordCategoryUse(c.id, 0.25);
                       setOpenNoteId(null);
                     }}
                   >
@@ -3599,7 +3908,7 @@ export function MiniPopup() {
           </Show>
         </div>
 
-        <div class="popup-body" ref={popupBodyRef}>
+        <div class="popup-body" ref={popupBodyRef} tabIndex={-1} style={{ outline: "none" }}>
           <Show when={uipiBanner()}>
             {(ub) => (
               <div
@@ -5841,26 +6150,31 @@ export function MiniPopup() {
             class="modal-backdrop"
             aria-label={t("popup.lockedNote")}
             onClick={(e) => {
-              if (e.target === e.currentTarget) setUnlockModalNote(null);
+              if (e.target === e.currentTarget) closeUnlockModal();
             }}
             onKeyDown={(e) => {
-              if (e.key === "Escape") setUnlockModalNote(null);
+              if (e.key === "Escape") closeUnlockModal();
             }}
           >
             <div class="modal-dialog">
               <div class="modal-header">
                 <h3>{t("popup.lockedNoteModal", { title: n().title })}</h3>
-                <button type="button" class="btn-icon" onClick={() => setUnlockModalNote(null)}>
+                <button type="button" class="btn-icon" onClick={() => closeUnlockModal()}>
                   <SfIcon name="closeX" size={14} />
                 </button>
               </div>
               <div class="modal-body">
                 <input
+                  ref={unlockInputRef}
                   type="password"
                   class="input"
                   placeholder={t("popup.vaultPwdPlaceholder")}
                   value={unlockPin()}
                   onInput={(e) => setUnlockPin(e.currentTarget.value)}
+                  onFocus={() => {
+                    if (inTauri) void setPopupSearchFocus(true);
+                  }}
+                  onBlur={syncPopupInputFocusOnBlur}
                 />
               </div>
               <div class="modal-footer">
@@ -5880,7 +6194,7 @@ export function MiniPopup() {
                     }
                     setUnlockedNoteIds((p) => ({ ...p, [n().id]: true }));
                     setOpenNoteId(n().id);
-                    setUnlockModalNote(null);
+                    closeUnlockModal();
                   }}
                 >
                   {t("modal.unlockBtn")}
@@ -5906,6 +6220,26 @@ export function MiniPopup() {
         onSaved={() => void hydratePopup()}
         onToast={toast}
       />
+
+      <div
+        class="popup-kbd-hint-bar"
+        style={{
+          display: "flex",
+          "align-items": "center",
+          "justify-content": "space-between",
+          gap: "8px",
+          padding: "4px 12px 6px",
+          "font-size": "10.5px",
+          opacity: "0.72",
+          "border-top": "1px solid var(--border-subtle, rgba(128,128,128,0.16))",
+          "user-select": "none",
+          "white-space": "nowrap",
+          overflow: "hidden",
+        }}
+      >
+        <span>{t("popup.kbdHintLeft")}</span>
+        <span>{t("popup.kbdHintRight")}</span>
+      </div>
 
       <Show when={toastMsg()}>
         <div class="toast-host" style={{ left: "12px", right: "12px", bottom: "12px" }}>

@@ -942,4 +942,6 @@ export const en: LocaleDictionary = {
   "popup.emptyFilteredNotes": "No notes match this filter",
   "popup.footerPrivacyToggle": "Privacy Blur (Alt+B)",
   "popup.duplicateSuffix": "(Copy)",
+  "popup.kbdHintLeft": "↑↓ Move · ←→ Category · ↵ Paste · 1–9 Quick",
+  "popup.kbdHintRight": "/ Search · Space Peek · Alt+↵ All",
 };

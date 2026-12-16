@@ -979,6 +979,8 @@ export const TRANSLATION_KEYS = [
   "popup.emptyFilteredNotes",
   "popup.footerPrivacyToggle",
   "popup.duplicateSuffix",
+  "popup.kbdHintLeft",
+  "popup.kbdHintRight",
 ] as const;
 
 export type TranslationKey = (typeof TRANSLATION_KEYS)[number];
