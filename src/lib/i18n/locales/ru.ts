@@ -980,4 +980,9 @@ export const ru: LocaleDictionary = {
   "popup.helpNav": "↑ / ↓ — Заметки и блоки",
   "popup.helpMulti": "Shift+↑↓ — Мультивыбор",
   "popup.helpCopy": "Ctrl+C — Только копировать",
+  "popup.burnNoteBtn": "Вставить 1 раз и удалить",
+  "popup.tplPromptSubmitEnter": "Заполнить и отправить",
+  "popup.txTrim": "Очистить",
+  "settings.livePreviewLabel": "Предпросмотр темы",
+  "settings.livePreviewSample": "Alt+C быстрый доступ · Выбранная заметка",
 };

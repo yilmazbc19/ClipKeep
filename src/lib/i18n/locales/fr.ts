@@ -988,4 +988,9 @@ export const fr: LocaleDictionary = {
   "popup.helpNav": "↑ / ↓ — Notes et blocs",
   "popup.helpMulti": "Shift+↑↓ — Sélection multiple",
   "popup.helpCopy": "Ctrl+C — Copier seul",
+  "popup.burnNoteBtn": "Coller 1 fois & supprimer",
+  "popup.tplPromptSubmitEnter": "Remplir & Envoyer",
+  "popup.txTrim": "Nettoyer",
+  "settings.livePreviewLabel": "Aperçu du thème",
+  "settings.livePreviewSample": "Accès rapide Alt+C · Note sélectionnée",
 };

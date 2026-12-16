@@ -996,4 +996,9 @@ export const tr: LocaleDictionary = {
   "popup.helpNav": "↑ / ↓ — Notlar & bloklar",
   "popup.helpMulti": "Shift+↑↓ — Çoklu seç",
   "popup.helpCopy": "Ctrl+C — Sadece kopyala",
+  "popup.burnNoteBtn": "Tek Seferlik Yapıştır",
+  "popup.tplPromptSubmitEnter": "Doldur ve Gönder",
+  "popup.txTrim": "Temizle",
+  "settings.livePreviewLabel": "Canlı Tema Önizlemesi",
+  "settings.livePreviewSample": "Alt+C ile hızlı erişim · Seçili Not",
 };

@@ -974,4 +974,9 @@ export const hi: LocaleDictionary = {
   "popup.helpNav": "↑ / ↓ — नोट्स और ब्लॉक",
   "popup.helpMulti": "Shift+↑↓ — बहु-चयन",
   "popup.helpCopy": "Ctrl+C — केवल कॉपी",
+  "popup.burnNoteBtn": "1 बार पेस्ट करें व हटाएँ",
+  "popup.tplPromptSubmitEnter": "भरें और भेजें",
+  "popup.txTrim": "साफ़",
+  "settings.livePreviewLabel": "लाइव थीम पूर्वावलोकन",
+  "settings.livePreviewSample": "Alt+C त्वरित पहुँच · चयनित नोट",
 };

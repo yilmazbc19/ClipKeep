@@ -1873,6 +1873,14 @@ dialog.modal-backdrop {
   align-items: center;
   gap: 3px;
   flex-shrink: 0;
+  opacity: 0.42;
+  transition: opacity 150ms ease;
+}
+
+.p-item:hover .p-clip-actions,
+.p-item.kbd-selected .p-clip-actions,
+.p-item:focus-within .p-clip-actions {
+  opacity: 1;
 }
 
 .p-clip-action-btn {

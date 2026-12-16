@@ -122,6 +122,7 @@ import {
   setActiveCategoryMemoryProfile,
   sortNotesByContextAndPin,
 } from "../lib/popupCategoryMemory";
+import { extractTextEntities, fuzzyMatchScore } from "../lib/smartTextHelpers";
 import {
   clearRememberedTemplatePrompts,
   formatTabChainOutcomeMessage,
@@ -390,7 +391,7 @@ export function MiniPopup() {
     title?: string;
     fields: string[];
     values: Record<string, string>;
-    onSubmit: (vals: Record<string, string>) => Promise<void>;
+    onSubmit: (vals: Record<string, string>, autoEnter?: boolean) => Promise<void>;
   } | null>(null);
   const [toastMsg, setToastMsg] = createSignal<string | null>(null);
   const toast = (msg: string) => {
@@ -2029,7 +2030,7 @@ export function MiniPopup() {
         if (cmd === "/sifre" && c.sensitivity === "normal" && !c.isLocked) continue;
         if (cmd === "/iban" && c.type !== "iban" && stripIbanSpaces(c.content) === null) continue;
         if (cmd === "/dosya" && c.type !== "files") continue;
-        if (!term || entry.low.includes(term)) {
+        if (!term || entry.low.includes(term) || fuzzyMatchScore(term, entry.low) > 0) {
           out.push({ kind: "clip", item: c });
         }
       }
@@ -2050,7 +2051,7 @@ export function MiniPopup() {
         if (cmd === "/sifre" && !entry.hasSecret) continue;
         if (cmd === "/todo" && !entry.hasTodo) continue;
         if (cmd === "/iban" && !entry.hasIban) continue;
-        if (!term || entry.low.includes(term)) {
+        if (!term || entry.low.includes(term) || fuzzyMatchScore(term, entry.low) > 0) {
           out.push({ kind: "note", item: n });
         }
       }
@@ -2992,10 +2993,11 @@ export function MiniPopup() {
           title: t("modal.tplPromptTitle"),
           fields,
           values: prefillTemplatePromptValues(fields),
-          onSubmit: async (vals) => {
+          onSubmit: async (vals, sendEnter) => {
             rememberTemplatePromptValues(fields, vals);
             await pasteIntoTarget(text, isSecret, storageItemId, noteId, {
               ...opts,
+              autoEnter: Boolean(sendEnter || opts?.autoEnter),
               templateInputs: vals,
             });
           },
@@ -3710,6 +3712,77 @@ export function MiniPopup() {
         {n.isLocked ? t("popup.lockedNote") : t("list.fieldsCount", { n: n.blocks.length })}
         <For each={metaTags}>{(tg) => <span class="p-note-meta-chip">#{tg}</span>}</For>
         <For each={metaDomains}>{(dom) => <span class="p-note-meta-chip">{dom}</span>}</For>
+      </div>
+    );
+  };
+
+  const pasteAndBurnNote = async (n: PopNote) => {
+    if (isPopNoteLocked(n)) {
+      openUnlockModalForNote(n);
+      return;
+    }
+    const readable = n.blocks.filter((b) => canReadPopBlock(n, b));
+    const joined = readable.map((b) => b.value).join("\n");
+    if (!joined) {
+      toast(t("popup.lockedNote"));
+      return;
+    }
+    const isSec = readable.some((b) => b.locked || b.type === "secret");
+    await pasteIntoTarget(joined, isSec, undefined, n.id);
+    await trashPopupNoteWithUndo(n);
+  };
+
+  const renderClipSmartStrip = (rawText: string, isSensitive: boolean, clipId?: string) => {
+    if (!rawText || isSensitive) return null;
+    const entities = extractTextEntities(rawText);
+    const transforms: Array<[QuickTransformKind, string]> = [
+      ["upper", t("popup.txUpper")],
+      ["lower", t("popup.txLower")],
+      ["title", t("popup.txTitle")],
+      ["cleanSpaces", t("popup.txTrim")],
+    ];
+    return (
+      <div
+        class="p-smart-strip"
+        style={{
+          display: "flex",
+          "flex-wrap": "wrap",
+          gap: "4px",
+          padding: "4px 6px 2px",
+        }}
+      >
+        <For each={entities}>
+          {(ent) => (
+            <button
+              type="button"
+              class="btn xs primary"
+              data-testid={`popup-entity-chip-${ent.kind}`}
+              title={ent.value}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                void pasteIntoTarget(ent.value, false, clipId);
+              }}
+            >
+              {ent.label}
+            </button>
+          )}
+        </For>
+        <For each={transforms}>
+          {([kind, label]) => (
+            <button
+              type="button"
+              class="btn xs"
+              data-testid={`popup-tx-chip-${kind}`}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                const out = applyQuickTextTransform(rawText, kind);
+                void pasteIntoTarget(out, false, clipId);
+              }}
+            >
+              {label}
+            </button>
+          )}
+        </For>
       </div>
     );
   };
@@ -4712,7 +4785,15 @@ export function MiniPopup() {
                     </label>
                   )}
                 </For>
-                <div class="row justify-end">
+                <div class="row justify-end" style={{ gap: "6px" }}>
+                  <button
+                    type="button"
+                    class="btn xs"
+                    data-testid="popup-tpl-submit-enter"
+                    onClick={() => void pr().onSubmit(pr().values, true)}
+                  >
+                    {t("popup.tplPromptSubmitEnter")}
+                  </button>
                   <button type="submit" class="btn xs primary">
                     {t("modal.tplPromptSubmit")}
                   </button>
@@ -6224,6 +6305,13 @@ export function MiniPopup() {
                             }
                             onSaveOcrAsNote={(payload) => void savePopupClipOcrAsNote(c, payload)}
                           />
+                          {c.type !== "image" &&
+                            c.type !== "files" &&
+                            renderClipSmartStrip(
+                              resolvedClipTexts()[c.id] ?? c.content,
+                              Boolean(c.isLocked) || c.sensitivity !== "normal",
+                              c.id,
+                            )}
                         </Show>
                       </div>
                     );
@@ -6361,6 +6449,18 @@ export function MiniPopup() {
                 return (
                   <article
                     data-note-id={n.id}
+                    draggable={!noteLocked()}
+                    onDragStart={(ev) => {
+                      if (noteLocked()) {
+                        ev.preventDefault();
+                        return;
+                      }
+                      const joined = n.blocks
+                        .filter((b) => canReadPopBlock(n, b))
+                        .map((b) => b.value)
+                        .join("\n");
+                      if (joined) ev.dataTransfer?.setData("text/plain", joined);
+                    }}
                     class={`p-item p-note-card ${selectedIdx() === idx() ? "kbd-selected" : ""} ${kbdMultiIds().includes(n.id) ? "kbd-multi-selected" : ""}`}
                     data-folder-tone={folderToneForCat(n.categoryId)}
                     classList={{
@@ -6870,6 +6970,17 @@ export function MiniPopup() {
                 </button>
               </Show>
               <Show when={!isPopNoteLocked(n)}>
+                <button
+                  type="button"
+                  class="ctx-item"
+                  data-testid="popup-ctx-note-burn"
+                  onClick={() => {
+                    setNoteCtxMenu(null);
+                    void pasteAndBurnNote(n);
+                  }}
+                >
+                  <span>{t("popup.burnNoteBtn")}</span>
+                </button>
                 <button
                   type="button"
                   class="ctx-item"

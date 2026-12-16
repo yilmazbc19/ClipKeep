@@ -1023,6 +1023,11 @@ export const TRANSLATION_KEYS = [
   "popup.starterFormTitle",
   "popup.starterFormBody",
   "popup.snippetConflictToast",
+  "popup.burnNoteBtn",
+  "popup.tplPromptSubmitEnter",
+  "popup.txTrim",
+  "settings.livePreviewLabel",
+  "settings.livePreviewSample",
 ] as const;
 
 export type TranslationKey = (typeof TRANSLATION_KEYS)[number];

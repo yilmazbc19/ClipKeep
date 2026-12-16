@@ -435,6 +435,49 @@ export function SettingsDialog() {
                           )}
                         </For>
                       </div>
+                      <div
+                        data-testid="settings-live-theme-preview"
+                        style={{
+                          "margin-top": "8px",
+                          padding: "10px 12px",
+                          "border-radius": "12px",
+                          background: "rgb(var(--bg-surface-rgb) / var(--glass-opacity, 0.92))",
+                          "background-image": "var(--workspace-ambient)",
+                          border: "1px solid var(--border-strong)",
+                          "box-shadow": "var(--shadow-card-3d)",
+                          display: "flex",
+                          "flex-direction": "column",
+                          gap: "6px",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            "justify-content": "space-between",
+                            "align-items": "center",
+                            "font-size": "11px",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          <span>{t("settings.livePreviewLabel")}</span>
+                          <span
+                            class="cat-chip active"
+                            style={{ padding: "2px 8px", "font-size": "10.5px" }}
+                          >
+                            {t(
+                              `settings.palette_${s.appearance().colorPalette ?? "sapphire"}` as TranslationKey,
+                            )}
+                          </span>
+                        </div>
+                        <div
+                          class="p-item kbd-selected"
+                          style={{ padding: "6px 10px", margin: 0, "border-radius": "8px" }}
+                        >
+                          <div style={{ "font-size": "12px", "font-weight": "600" }}>
+                            {t("settings.livePreviewSample")}
+                          </div>
+                        </div>
+                      </div>
                     </div>
 
                     <div class="setting-row">

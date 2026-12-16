@@ -975,4 +975,9 @@ export const ar: LocaleDictionary = {
   "popup.helpNav": "↑ / ↓ — الملاحظات والكتل",
   "popup.helpMulti": "Shift+↑↓ — تحديد متعدد",
   "popup.helpCopy": "Ctrl+C — نسخ فقط",
+  "popup.burnNoteBtn": "لصق مرة وحذف",
+  "popup.tplPromptSubmitEnter": "تعبئة وإرسال",
+  "popup.txTrim": "تنظيف",
+  "settings.livePreviewLabel": "معاينة المظهر",
+  "settings.livePreviewSample": "Alt+C وصول سريع · الملاحظة المحددة",
 };

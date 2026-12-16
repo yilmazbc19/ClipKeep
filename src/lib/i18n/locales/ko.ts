@@ -976,4 +976,9 @@ export const ko: LocaleDictionary = {
   "popup.helpNav": "↑ / ↓ — 노트 및 블록",
   "popup.helpMulti": "Shift+↑↓ — 다중 선택",
   "popup.helpCopy": "Ctrl+C — 복사만",
+  "popup.burnNoteBtn": "1회 붙여넣고 삭제",
+  "popup.tplPromptSubmitEnter": "채우고 전송",
+  "popup.txTrim": "정리",
+  "settings.livePreviewLabel": "테마 미리보기",
+  "settings.livePreviewSample": "Alt+C 빠른 실행 · 선택된 노트",
 };

@@ -973,4 +973,9 @@ export const zh: LocaleDictionary = {
   "popup.helpNav": "↑ / ↓ — 笔记与块",
   "popup.helpMulti": "Shift+↑↓ — 多选",
   "popup.helpCopy": "Ctrl+C — 仅复制",
+  "popup.burnNoteBtn": "粘贴一次并删除",
+  "popup.tplPromptSubmitEnter": "填写并发送",
+  "popup.txTrim": "清理",
+  "settings.livePreviewLabel": "实时主题预览",
+  "settings.livePreviewSample": "Alt+C 快捷访问 · 当前笔记",
 };

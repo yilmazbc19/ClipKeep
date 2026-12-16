@@ -990,4 +990,9 @@ export const de: LocaleDictionary = {
   "popup.helpNav": "↑ / ↓ — Notizen & Blöcke",
   "popup.helpMulti": "Shift+↑↓ — Mehrfachauswahl",
   "popup.helpCopy": "Ctrl+C — Nur kopieren",
+  "popup.burnNoteBtn": "Einmal einfügen & löschen",
+  "popup.tplPromptSubmitEnter": "Ausfüllen & Senden",
+  "popup.txTrim": "Bereinigen",
+  "settings.livePreviewLabel": "Live-Theme-Vorschau",
+  "settings.livePreviewSample": "Alt+C Schnellzugriff · Ausgewählte Notiz",
 };

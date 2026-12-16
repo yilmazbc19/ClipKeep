@@ -980,4 +980,9 @@ export const ja: LocaleDictionary = {
   "popup.helpNav": "↑ / ↓ — ノート・ブロック移動",
   "popup.helpMulti": "Shift+↑↓ — 複数選択",
   "popup.helpCopy": "Ctrl+C — コピーのみ",
+  "popup.burnNoteBtn": "1回貼付して削除",
+  "popup.tplPromptSubmitEnter": "入力して送信",
+  "popup.txTrim": "整形",
+  "settings.livePreviewLabel": "テーマプレビュー",
+  "settings.livePreviewSample": "Alt+C クイックアクセス · 選択中ノート",
 };

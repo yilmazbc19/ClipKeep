@@ -473,5 +473,13 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
     (host.querySelector('[data-testid="popup-quick-note-save"]') as HTMLButtonElement)?.click();
     await flushUi(60);
     expect(upsertedSnippets).toEqual([{ trigger: ";deneme", body: "{{tarih}}" }]);
+
+    // 20. Fuzzy search typo tolerance ("blokul" matches "Çok Bloklu Kod")
+    searchEl.value = "blokul";
+    searchEl.dispatchEvent(new Event("input", { bubbles: true }));
+    await flushUi(25);
+    expect(host.textContent).toContain("Çok Bloklu Kod");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flushUi(20);
   });
 });
