@@ -867,7 +867,7 @@ describe("Section 12 Verification (Multi-Theme, Folder Colors, Smart Fill, Rules
       '[data-testid="sidebar-palette-select"]',
     ) as HTMLSelectElement;
     expect(sbSelect).toBeTruthy();
-    expect(sbSelect.options.length).toBe(12);
+    expect(sbSelect.options.length).toBe(16);
     sbSelect.value = "obsidian";
     sbSelect.dispatchEvent(new Event("change", { bubbles: true }));
     await flushUi(30);

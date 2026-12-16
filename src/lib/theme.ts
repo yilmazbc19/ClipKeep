@@ -15,6 +15,10 @@ export const COLOR_PALETTES = [
   "aurora",
   "sunset",
   "lavender",
+  "crimson",
+  "forest",
+  "gold",
+  "glacier",
 ] as const;
 
 export type ColorPaletteId = (typeof COLOR_PALETTES)[number];

@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  dismissContextNoteSuggestion,
+  isContextNoteSuggestionDismissed,
   pickInitialCategoryId,
   pickInitialNoteIndex,
   recordCategoryUse,
+  recordContextNoteUse,
   recordNoteUse,
   setActiveCategoryMemoryProfile,
   sortNotesByContextAndPin,
@@ -75,6 +78,15 @@ describe("popupCategoryMemory", () => {
     // Never applies to "pano"
     recordNoteUse("pano", "n2");
     expect(pickInitialNoteIndex("pano", notes)).toBe(0);
+  });
+
+  it("tracks repeated context+note usage and respects suggestion dismissals", () => {
+    expect(recordContextNoteUse("github.com", "n1")).toBe(1);
+    expect(recordContextNoteUse("github.com", "n1")).toBe(2);
+    expect(isContextNoteSuggestionDismissed("github.com", "n1")).toBe(false);
+
+    dismissContextNoteSuggestion("github.com", "n1");
+    expect(isContextNoteSuggestionDismissed("github.com", "n1")).toBe(true);
   });
 
   it("sorts notes by context match first, then pinned, preserving relative order", () => {

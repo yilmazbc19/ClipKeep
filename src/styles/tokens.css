@@ -863,3 +863,251 @@
     transparent 74%
   );
 }
+
+/* 13. Crimson Velvet (Dark & Light) */
+:root[data-palette="crimson"] {
+  --bg-app: #16090e;
+  --bg-app-rgb: 22 9 14;
+  --bg-sidebar: #1d0c13;
+  --bg-sidebar-rgb: 29 12 19;
+  --bg-sidebar-grad: linear-gradient(180deg, #250f18 0%, #14070c 100%);
+  --bg-list: #190a10;
+  --bg-list-rgb: 25 10 16;
+  --bg-surface: #27121b;
+  --bg-surface-rgb: 39 18 27;
+  --bg-surface-hover: #351825;
+  --bg-elevated: #2e1520;
+  --bg-input: rgba(244, 63, 94, 0.11);
+  --bg-chip: rgba(244, 63, 94, 0.14);
+  --border-subtle: rgba(251, 113, 133, 0.18);
+  --border-strong: rgba(225, 29, 72, 0.38);
+  --divider: rgba(251, 113, 133, 0.14);
+  --accent: #f43f5e;
+  --accent-2: #fb923c;
+  --accent-hover: #e11d48;
+  --accent-soft: rgba(244, 63, 94, 0.22);
+  --accent-gradient: linear-gradient(135deg, #e11d48 0%, #f43f5e 52%, #fb923c 100%);
+  --accent-glow: 0 4px 16px rgba(244, 63, 94, 0.38);
+  --workspace-ambient: radial-gradient(
+    720px 260px at 18% 0%,
+    rgba(244, 63, 94, 0.14) 0%,
+    rgba(251, 146, 60, 0.06) 46%,
+    transparent 74%
+  );
+}
+:root[data-theme="light"][data-palette="crimson"] {
+  --bg-app: #fff6f7;
+  --bg-app-rgb: 255 246 247;
+  --bg-sidebar: #ffecef;
+  --bg-sidebar-rgb: 255 236 239;
+  --bg-sidebar-grad: linear-gradient(180deg, #ffecef 0%, #ffe0e5 100%);
+  --bg-list: #fff0f2;
+  --bg-list-rgb: 255 240 242;
+  --bg-surface: #ffffff;
+  --bg-surface-rgb: 255 255 255;
+  --bg-surface-hover: #ffe4e8;
+  --bg-elevated: #ffffff;
+  --bg-input: rgba(225, 29, 72, 0.055);
+  --bg-chip: rgba(225, 29, 72, 0.09);
+  --border-subtle: rgba(225, 29, 72, 0.16);
+  --border-strong: rgba(225, 29, 72, 0.3);
+  --divider: rgba(225, 29, 72, 0.11);
+  --accent: #e11d48;
+  --accent-2: #ea580c;
+  --accent-hover: #be123c;
+  --accent-soft: rgba(225, 29, 72, 0.13);
+  --accent-gradient: linear-gradient(135deg, #e11d48 0%, #f43f5e 52%, #ea580c 100%);
+  --accent-glow: 0 4px 14px rgba(225, 29, 72, 0.24);
+  --workspace-ambient: radial-gradient(
+    720px 240px at 18% 0%,
+    rgba(225, 29, 72, 0.08) 0%,
+    rgba(234, 88, 12, 0.04) 48%,
+    transparent 74%
+  );
+}
+
+/* 14. Forest Moss (Dark & Light) */
+:root[data-palette="forest"] {
+  --bg-app: #07140d;
+  --bg-app-rgb: 7 20 13;
+  --bg-sidebar: #0a1c12;
+  --bg-sidebar-rgb: 10 28 18;
+  --bg-sidebar-grad: linear-gradient(180deg, #0d2417 0%, #06110b 100%);
+  --bg-list: #091810;
+  --bg-list-rgb: 9 24 16;
+  --bg-surface: #10281b;
+  --bg-surface-rgb: 16 40 27;
+  --bg-surface-hover: #173826;
+  --bg-elevated: #143222;
+  --bg-input: rgba(34, 197, 94, 0.1);
+  --bg-chip: rgba(34, 197, 94, 0.13);
+  --border-subtle: rgba(74, 222, 128, 0.17);
+  --border-strong: rgba(34, 197, 94, 0.36);
+  --divider: rgba(74, 222, 128, 0.13);
+  --accent: #22c55e;
+  --accent-2: #84cc16;
+  --accent-hover: #16a34a;
+  --accent-soft: rgba(34, 197, 94, 0.21);
+  --accent-gradient: linear-gradient(135deg, #16a34a 0%, #22c55e 52%, #84cc16 100%);
+  --accent-glow: 0 4px 16px rgba(34, 197, 94, 0.34);
+  --workspace-ambient: radial-gradient(
+    720px 260px at 18% 0%,
+    rgba(34, 197, 94, 0.13) 0%,
+    rgba(132, 204, 22, 0.06) 46%,
+    transparent 74%
+  );
+}
+:root[data-theme="light"][data-palette="forest"] {
+  --bg-app: #f4fbf6;
+  --bg-app-rgb: 244 251 246;
+  --bg-sidebar: #e9f6ed;
+  --bg-sidebar-rgb: 233 246 237;
+  --bg-sidebar-grad: linear-gradient(180deg, #e9f6ed 0%, #dcf0e3 100%);
+  --bg-list: #eef8f1;
+  --bg-list-rgb: 238 248 241;
+  --bg-surface: #ffffff;
+  --bg-surface-rgb: 255 255 255;
+  --bg-surface-hover: #dff3e6;
+  --bg-elevated: #ffffff;
+  --bg-input: rgba(22, 163, 74, 0.055);
+  --bg-chip: rgba(22, 163, 74, 0.09);
+  --border-subtle: rgba(22, 163, 74, 0.16);
+  --border-strong: rgba(22, 163, 74, 0.3);
+  --divider: rgba(22, 163, 74, 0.11);
+  --accent: #16a34a;
+  --accent-2: #65a30d;
+  --accent-hover: #15803d;
+  --accent-soft: rgba(22, 163, 74, 0.13);
+  --accent-gradient: linear-gradient(135deg, #15803d 0%, #16a34a 52%, #65a30d 100%);
+  --accent-glow: 0 4px 14px rgba(22, 163, 74, 0.24);
+  --workspace-ambient: radial-gradient(
+    720px 240px at 18% 0%,
+    rgba(22, 163, 74, 0.08) 0%,
+    rgba(101, 163, 13, 0.04) 48%,
+    transparent 74%
+  );
+}
+
+/* 15. Royal Gold (Dark & Light) */
+:root[data-palette="gold"] {
+  --bg-app: #141007;
+  --bg-app-rgb: 20 16 7;
+  --bg-sidebar: #1b160a;
+  --bg-sidebar-rgb: 27 22 10;
+  --bg-sidebar-grad: linear-gradient(180deg, #241d0d 0%, #120e06 100%);
+  --bg-list: #171309;
+  --bg-list-rgb: 23 19 9;
+  --bg-surface: #251e0f;
+  --bg-surface-rgb: 37 30 15;
+  --bg-surface-hover: #332a15;
+  --bg-elevated: #2d2512;
+  --bg-input: rgba(234, 179, 8, 0.1);
+  --bg-chip: rgba(234, 179, 8, 0.14);
+  --border-subtle: rgba(250, 204, 21, 0.18);
+  --border-strong: rgba(234, 179, 8, 0.38);
+  --divider: rgba(250, 204, 21, 0.14);
+  --accent: #eab308;
+  --accent-2: #f97316;
+  --accent-hover: #ca8a04;
+  --accent-soft: rgba(234, 179, 8, 0.22);
+  --accent-gradient: linear-gradient(135deg, #ca8a04 0%, #eab308 52%, #f59e0b 100%);
+  --accent-glow: 0 4px 16px rgba(234, 179, 8, 0.34);
+  --workspace-ambient: radial-gradient(
+    720px 260px at 18% 0%,
+    rgba(234, 179, 8, 0.13) 0%,
+    rgba(249, 115, 22, 0.05) 46%,
+    transparent 74%
+  );
+}
+:root[data-theme="light"][data-palette="gold"] {
+  --bg-app: #fefcf3;
+  --bg-app-rgb: 254 252 243;
+  --bg-sidebar: #fcf6df;
+  --bg-sidebar-rgb: 252 246 223;
+  --bg-sidebar-grad: linear-gradient(180deg, #fcf6df 0%, #f8eecc 100%);
+  --bg-list: #fdf9e9;
+  --bg-list-rgb: 253 249 233;
+  --bg-surface: #ffffff;
+  --bg-surface-rgb: 255 255 255;
+  --bg-surface-hover: #faf0cc;
+  --bg-elevated: #ffffff;
+  --bg-input: rgba(202, 138, 4, 0.06);
+  --bg-chip: rgba(202, 138, 4, 0.1);
+  --border-subtle: rgba(202, 138, 4, 0.18);
+  --border-strong: rgba(202, 138, 4, 0.34);
+  --divider: rgba(202, 138, 4, 0.12);
+  --accent: #ca8a04;
+  --accent-2: #d97706;
+  --accent-hover: #a16207;
+  --accent-soft: rgba(202, 138, 4, 0.14);
+  --accent-gradient: linear-gradient(135deg, #a16207 0%, #ca8a04 52%, #d97706 100%);
+  --accent-glow: 0 4px 14px rgba(202, 138, 4, 0.24);
+  --workspace-ambient: radial-gradient(
+    720px 240px at 18% 0%,
+    rgba(202, 138, 4, 0.08) 0%,
+    rgba(217, 119, 6, 0.04) 48%,
+    transparent 74%
+  );
+}
+
+/* 16. Arctic Glacier (Dark & Light) */
+:root[data-palette="glacier"] {
+  --bg-app: #06131c;
+  --bg-app-rgb: 6 19 28;
+  --bg-sidebar: #091a27;
+  --bg-sidebar-rgb: 9 26 39;
+  --bg-sidebar-grad: linear-gradient(180deg, #0c2233 0%, #051018 100%);
+  --bg-list: #081722;
+  --bg-list-rgb: 8 23 34;
+  --bg-surface: #0f2739;
+  --bg-surface-rgb: 15 39 57;
+  --bg-surface-hover: #16364e;
+  --bg-elevated: #123046;
+  --bg-input: rgba(56, 189, 248, 0.1);
+  --bg-chip: rgba(56, 189, 248, 0.14);
+  --border-subtle: rgba(125, 211, 252, 0.18);
+  --border-strong: rgba(14, 165, 233, 0.38);
+  --divider: rgba(125, 211, 252, 0.14);
+  --accent: #38bdf8;
+  --accent-2: #818cf8;
+  --accent-hover: #0ea5e9;
+  --accent-soft: rgba(56, 189, 248, 0.22);
+  --accent-gradient: linear-gradient(135deg, #0284c7 0%, #38bdf8 52%, #818cf8 100%);
+  --accent-glow: 0 4px 16px rgba(56, 189, 248, 0.36);
+  --workspace-ambient: radial-gradient(
+    720px 260px at 18% 0%,
+    rgba(56, 189, 248, 0.14) 0%,
+    rgba(129, 140, 248, 0.06) 46%,
+    transparent 74%
+  );
+}
+:root[data-theme="light"][data-palette="glacier"] {
+  --bg-app: #f3faff;
+  --bg-app-rgb: 243 250 255;
+  --bg-sidebar: #e6f4fe;
+  --bg-sidebar-rgb: 230 244 254;
+  --bg-sidebar-grad: linear-gradient(180deg, #e6f4fe 0%, #d8ecfc 100%);
+  --bg-list: #ecf7fe;
+  --bg-list-rgb: 236 247 254;
+  --bg-surface: #ffffff;
+  --bg-surface-rgb: 255 255 255;
+  --bg-surface-hover: #dbf0fd;
+  --bg-elevated: #ffffff;
+  --bg-input: rgba(2, 132, 199, 0.055);
+  --bg-chip: rgba(2, 132, 199, 0.09);
+  --border-subtle: rgba(2, 132, 199, 0.16);
+  --border-strong: rgba(2, 132, 199, 0.3);
+  --divider: rgba(2, 132, 199, 0.11);
+  --accent: #0284c7;
+  --accent-2: #4f46e5;
+  --accent-hover: #0369a1;
+  --accent-soft: rgba(2, 132, 199, 0.13);
+  --accent-gradient: linear-gradient(135deg, #0369a1 0%, #0284c7 52%, #4f46e5 100%);
+  --accent-glow: 0 4px 14px rgba(2, 132, 199, 0.24);
+  --workspace-ambient: radial-gradient(
+    720px 240px at 18% 0%,
+    rgba(2, 132, 199, 0.08) 0%,
+    rgba(79, 70, 229, 0.04) 48%,
+    transparent 74%
+  );
+}

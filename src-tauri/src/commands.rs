@@ -5374,6 +5374,63 @@ pub async fn system_run_auto_backup_now(
     res.ok_or_else(|| PanomError::Config("Otomatik yedekleme çalıştırılamadı".to_owned()))
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupFolderPreset {
+    pub id: String,
+    pub label: String,
+    pub path: String,
+    pub is_cloud: bool,
+}
+
+#[must_use]
+pub fn detect_backup_folder_presets_from_env() -> Vec<BackupFolderPreset> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(std::path::PathBuf::from);
+
+    let mut push_if_exists = |id: &str, label: &str, base: std::path::PathBuf, is_cloud: bool| {
+        if base.is_dir() {
+            let target = base.join("ClipKeep-Backups").to_string_lossy().into_owned();
+            if seen.insert(target.to_ascii_lowercase()) {
+                out.push(BackupFolderPreset {
+                    id: id.to_owned(),
+                    label: label.to_owned(),
+                    path: target,
+                    is_cloud,
+                });
+            }
+        }
+    };
+
+    for (env_var, id, label) in [
+        ("OneDrive", "onedrive", "OneDrive"),
+        ("OneDriveConsumer", "onedrive_personal", "OneDrive"),
+        ("OneDriveCommercial", "onedrive_work", "OneDrive Work"),
+    ] {
+        if let Some(val) = std::env::var_os(env_var) {
+            push_if_exists(id, label, std::path::PathBuf::from(val), true);
+        }
+    }
+
+    if let Some(ref h) = home {
+        push_if_exists("gdrive", "Google Drive", h.join("Google Drive"), true);
+        push_if_exists("dropbox", "Dropbox", h.join("Dropbox"), true);
+        push_if_exists("documents", "Documents", h.join("Documents"), false);
+        push_if_exists("desktop", "Desktop", h.join("Desktop"), false);
+    }
+    out
+}
+
+#[tauri::command]
+pub async fn system_detect_backup_presets() -> PanomResult<Vec<BackupFolderPreset>> {
+    tauri::async_runtime::spawn_blocking(detect_backup_folder_presets_from_env)
+        .await
+        .map_err(|e| PanomError::Window(e.to_string()))
+}
+
 #[tauri::command]
 pub async fn system_list_profiles(
     state: State<'_, AppState>,

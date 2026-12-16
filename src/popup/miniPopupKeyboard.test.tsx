@@ -44,6 +44,8 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
   let dispose: (() => void) | undefined;
   let pastedTexts: string[] = [];
   let copiedTexts: string[] = [];
+  let deletedBatchIds: string[] = [];
+  let upsertedSnippets: Array<{ trigger: string; body: string }> = [];
   let focusCalls: boolean[] = [];
   let createdNotesFromClips: Array<{ clipIds: string[]; folderId: string | null }> = [];
   let pinnedNoteCalls: Array<{ id: string; pinned: boolean }> = [];
@@ -55,6 +57,8 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
     eventListeners.clear();
     pastedTexts = [];
     copiedTexts = [];
+    deletedBatchIds = [];
+    upsertedSnippets = [];
     focusCalls = [];
     createdNotesFromClips = [];
     pinnedNoteCalls = [];
@@ -262,6 +266,17 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
           });
           return "n-new";
         }
+        if (cmd === "storage_delete_clips_batch") {
+          deletedBatchIds.push(...((args.ids as string[]) ?? []));
+          return null;
+        }
+        if (cmd === "snippets_list") return [];
+        if (cmd === "snippets_upsert") {
+          const inp = (args.input as { trigger?: string; expansion?: string } | undefined) ?? {};
+          upsertedSnippets.push({ trigger: inp.trigger ?? "", body: inp.expansion ?? "" });
+          return "s-new";
+        }
+        if (cmd === "notes_upsert" || cmd === "storage_create_note_block") return "n-upserted";
         if (cmd === "hide_popup" || cmd === "sticky_session_start") return null;
         return null;
       }),
@@ -418,5 +433,45 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await flushUi(20);
     expect(host.querySelector('[data-testid="popup-inline-edit-form"]')).toBeNull();
+
+    // 16. F1 opens Shortcut Guide & Esc closes it
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1", bubbles: true }));
+    await flushUi(20);
+    expect(host.querySelector('[data-testid="popup-kbd-help-card"]')).not.toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flushUi(20);
+    expect(host.querySelector('[data-testid="popup-kbd-help-card"]')).toBeNull();
+
+    // 17. Context learning: pasting the same note twice in "code.exe" triggers "Link Here" suggestion
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flushUi(25);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flushUi(25);
+    expect(host.querySelector('[data-testid="popup-ctx-suggest-banner"]')).not.toBeNull();
+    (
+      host.querySelector('[data-testid="popup-ctx-suggest-dismiss-btn"]') as HTMLButtonElement
+    )?.click();
+    await flushUi(15);
+    expect(host.querySelector('[data-testid="popup-ctx-suggest-banner"]')).toBeNull();
+
+    // 18. Tab to Pano & Clean 24h+ deletes old unpinned clips
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    await flushUi(20);
+    (host.querySelector('[data-testid="popup-clean-24h-btn"]') as HTMLButtonElement)?.click();
+    await flushUi(25);
+    expect(deletedBatchIds).toContain("c-1");
+
+    // 19. Quick Note with template chip (+ Tarih) + snippet shortcut (;deneme)
+    (host.querySelector('[data-testid="popup-quick-note-toggle"]') as HTMLButtonElement)?.click();
+    await flushUi(20);
+    (host.querySelector('[data-testid="popup-tpl-chip-{{tarih}}"]') as HTMLButtonElement)?.click();
+    const snipInput = host.querySelector(
+      '[data-testid="popup-quick-note-snippet"]',
+    ) as HTMLInputElement;
+    snipInput.value = "deneme";
+    snipInput.dispatchEvent(new Event("input", { bubbles: true }));
+    (host.querySelector('[data-testid="popup-quick-note-save"]') as HTMLButtonElement)?.click();
+    await flushUi(60);
+    expect(upsertedSnippets).toEqual([{ trigger: ";deneme", body: "{{tarih}}" }]);
   });
 });

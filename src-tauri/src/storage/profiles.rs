@@ -189,9 +189,8 @@ impl SystemAppearanceConfig {
         };
         self.color_palette = match self.color_palette.trim() {
             "emerald" | "amethyst" | "amber" | "rose" | "cyan" | "slate" | "nord"
-            | "obsidian" | "aurora" | "sunset" | "lavender" => {
-                self.color_palette.trim().to_owned()
-            }
+            | "obsidian" | "aurora" | "sunset" | "lavender" | "crimson" | "forest"
+            | "gold" | "glacier" => self.color_palette.trim().to_owned(),
             _ => "sapphire".to_owned(),
         };
         self.popup_size = match self.popup_size.trim() {

@@ -757,6 +757,7 @@ pub fn run(opts: LaunchOptions) {
             commands::storage_clear_clips,
             commands::system_set_auto_backup_password,
             commands::system_run_auto_backup_now,
+            commands::system_detect_backup_presets,
             commands::system_detect_external_data_source,
             commands::system_import_external_data_source,
             commands::release_run_security_audit,

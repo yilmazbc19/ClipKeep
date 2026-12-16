@@ -65,6 +65,8 @@ import {
   securityTogglePrivacyBlur,
   setPopupSearchFocus,
   setPopupStickyOpen,
+  snippetsList,
+  snippetsUpsert,
   stickySessionStart,
   storageClearClips,
   storageCreateNoteBlock,
@@ -109,10 +111,13 @@ import {
   tableToJsonAndSql,
 } from "../lib/panomEngines";
 import {
+  dismissContextNoteSuggestion,
   getLastUsedNoteId,
+  isContextNoteSuggestionDismissed,
   pickInitialCategoryId,
   pickInitialNoteIndex,
   recordCategoryUse,
+  recordContextNoteUse,
   recordNoteUse,
   setActiveCategoryMemoryProfile,
   sortNotesByContextAndPin,
@@ -217,8 +222,15 @@ export function MiniPopup() {
   const [unlockedNoteIds, setUnlockedNoteIds] = createSignal<Record<string, boolean>>({});
 
   const [clipFilter, setClipFilter] = createSignal<
-    "all" | "pinned" | "finance" | "files" | "url" | "image" | "totp"
+    "all" | "pinned" | "finance" | "files" | "url" | "image" | "code" | "numbers" | "totp"
   >("all");
+  const [kbdHelpOpen, setKbdHelpOpen] = createSignal(false);
+  const [ctxBindSuggestion, setCtxBindSuggestion] = createSignal<{
+    ctxKey: string;
+    note: PopNote;
+  } | null>(null);
+  const [quickNoteSnippet, setQuickNoteSnippet] = createSignal("");
+  const [inlineEditSnippet, setInlineEditSnippet] = createSignal("");
   const [totps, setTotps] = createSignal<TotpLiveRecord[]>([]);
   const [quickSession, setQuickSession] = createSignal<QuickActionsSessionSnapshot | null>(null);
   const [stickyOpen, setStickyOpen] = createSignal(false);
@@ -331,6 +343,7 @@ export function MiniPopup() {
     setQuickNoteLocked(false);
     setQuickNoteTags("");
     setQuickNoteDomains("");
+    setQuickNoteSnippet("");
     setOpenNoteId(null);
     setInlineEditNoteId(null);
     setQuickNoteOpen(true);
@@ -497,7 +510,11 @@ export function MiniPopup() {
     setQuickNoteDomains("");
     setQuickNotePinned(false);
     setQuickNoteLocked(false);
+    setQuickNoteSnippet("");
     setInlineEditNoteId(null);
+    setInlineEditSnippet("");
+    setKbdHelpOpen(false);
+    setCtxBindSuggestion(null);
     setEditingClipId(null);
     setEditingClipText("");
     setPtrDragNoteId(null);
@@ -1042,7 +1059,9 @@ export function MiniPopup() {
     }, 1000);
 
     const handleBackNavigation = () => {
-      if (popupPrompt()) {
+      if (kbdHelpOpen()) {
+        setKbdHelpOpen(false);
+      } else if (popupPrompt()) {
         setPopupPrompt(null);
         if (inTauri) void setPopupSearchFocus(false);
       } else if (favCtxMenu()) setFavCtxMenu(null);
@@ -1062,6 +1081,7 @@ export function MiniPopup() {
         syncPopupInputFocusOnBlur();
       } else if (inlineEditNoteId()) {
         setInlineEditNoteId(null);
+        setInlineEditSnippet("");
         syncPopupInputFocusOnBlur();
       } else if (editingClipId()) {
         setEditingClipId(null);
@@ -1448,6 +1468,16 @@ export function MiniPopup() {
       const nonSearchInputFocused = inputFocused && !searchFocused;
       if (nonSearchInputFocused) return;
 
+      if (
+        (e.key === "F1" || e.key === "?" || (e.key === "/" && e.shiftKey)) &&
+        !inputFocused &&
+        !e.ctrlKey &&
+        !e.altKey
+      ) {
+        e.preventDefault();
+        setKbdHelpOpen((v) => !v);
+        return;
+      }
       if (e.key === "/" && !inputFocused && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         capturePreSearchSelection();
@@ -1694,9 +1724,158 @@ export function MiniPopup() {
       if (f === "files") return c.type === "files";
       if (f === "url") return c.type === "url" || /^https?:\/\//i.test(c.content);
       if (f === "image") return c.type === "image" || c.type === "image_ocr";
+      if (f === "code") {
+        return (
+          c.type !== "image" &&
+          c.type !== "files" &&
+          (/[{};=>]|^(\$|npm |pnpm |git |cargo |SELECT |const |function |def |import )/m.test(
+            c.content,
+          ) ||
+            Boolean(decodeJwtLocal(c.content)))
+        );
+      }
+      if (f === "numbers") {
+        return (
+          c.type !== "image" &&
+          c.type !== "files" &&
+          (/\d{4,}/.test(c.content) || Boolean(extractDigitsOnlyPhone(c.content)))
+        );
+      }
       return true;
     });
   });
+
+  const activeContextKey = (): string => {
+    const td = popupCtx()?.targetDecision;
+    const proc = td?.processName?.trim();
+    return proc && proc.toLowerCase() !== "windows" ? proc : "";
+  };
+
+  const saveNoteSnippetLink = async (rawTrigger: string, title: string, body: string) => {
+    const clean = rawTrigger.trim().replace(/^;+/, "");
+    if (!clean || !body.trim() || !inTauri) return;
+    const trigger = `;${clean}`;
+    try {
+      const existingList = await snippetsList().catch(() => []);
+      const conflict = existingList.find(
+        (s) => s.trigger.toLowerCase() === trigger.toLowerCase() && s.title !== title,
+      );
+      if (conflict) {
+        toast(t("popup.snippetConflictToast", { trigger }));
+        return;
+      }
+      const sameOwned = existingList.find(
+        (s) => s.trigger.toLowerCase() === trigger.toLowerCase() && s.title === title,
+      );
+      await snippetsUpsert({
+        id: sameOwned?.id ?? null,
+        trigger,
+        title: title || clean,
+        expansion: body,
+        isLocked: false,
+      });
+    } catch (e) {
+      toast(formatIpcError(e));
+    }
+  };
+
+  const cleanOldUnpinnedClips24h = async () => {
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    const oldIds = lastBackendClips
+      .filter((c) => !c.isPinned && c.sensitivity === "normal" && c.createdAt < cutoff)
+      .map((c) => c.id);
+    if (oldIds.length === 0) {
+      toast(t("popup.clipCleanedToast", { count: 0 }));
+      return;
+    }
+    try {
+      if (inTauri) {
+        await storageDeleteClipsBatch(oldIds);
+        await refreshPopupClipsOnly();
+      } else {
+        const set = new Set(oldIds);
+        setClips((prev) => prev.filter((c) => !set.has(c.id)));
+      }
+      toast(t("popup.clipCleanedToast", { count: oldIds.length }));
+    } catch (e) {
+      toast(formatIpcError(e));
+    }
+  };
+
+  const createStarterNotes = async () => {
+    const targetFolderId =
+      activeCatId() && activeCatId() !== "pano"
+        ? activeCatId()
+        : (categories().find((c) => !c.locked)?.id ?? categories()[0]?.id ?? null);
+    const templates = [
+      {
+        title: t("popup.starterSigTitle"),
+        body: t("popup.starterSigBody"),
+        tags: ["imza", "hizli"],
+      },
+      {
+        title: t("popup.starterAddrTitle"),
+        body: "TR00 0000 0000 0000 0000 0000 00",
+        tags: ["finans"],
+      },
+      {
+        title: t("popup.starterFormTitle"),
+        body: t("popup.starterFormBody"),
+        tags: ["sablon"],
+      },
+    ];
+    try {
+      if (inTauri) {
+        for (const tpl of templates) {
+          const nid = await notesUpsert({
+            id: null,
+            folderId: targetFolderId,
+            title: tpl.title,
+            category: targetFolderId ?? "genel",
+            isLocked: false,
+            targetDomains: [],
+            tags: tpl.tags,
+          });
+          await storageCreateNoteBlock({
+            noteId: nid,
+            title: tpl.title,
+            label: t("sidebar.contentBlockLabel"),
+            blockType: "text",
+            isLocked: false,
+            content: tpl.body,
+          });
+        }
+        await hydratePopup();
+      } else {
+        const fid = targetFolderId ?? "genel";
+        setNotes((prev) => [
+          ...templates.map((tpl, i) => ({
+            id: `starter-${Date.now()}-${i}`,
+            categoryId: fid,
+            title: tpl.title,
+            isLocked: false,
+            isPinned: false,
+            domains: [],
+            tags: tpl.tags,
+            blocks: [
+              {
+                id: `starter-b-${i}`,
+                label: t("sidebar.contentBlockLabel"),
+                value: tpl.body,
+                type: "text",
+                locked: false,
+                isChecked: null,
+              },
+            ],
+          })),
+          ...prev,
+        ]);
+      }
+      toast(t("popup.starterCreatedToast"));
+    } catch (e) {
+      toast(formatIpcError(e));
+    }
+  };
 
   const renderedVisibleClips = createMemo(() => visibleClips().slice(0, visiblePopupLimit()));
 
@@ -2016,7 +2195,18 @@ export function MiniPopup() {
     setInlineEditTags((note.tags ?? []).join(", "));
     setInlineEditDomains((note.domains ?? []).join(", "));
     setInlineEditBlocks(note.blocks.map((b) => ({ ...b })));
+    setInlineEditSnippet("");
     setInlineEditNoteId(note.id);
+    if (inTauri) {
+      const joinedBody = note.blocks.map((b) => b.value).join("\n");
+      void snippetsList()
+        .then((list) => {
+          if (inlineEditNoteId() !== note.id) return;
+          const match = list.find((s) => s.title === note.title || s.expansion === joinedBody);
+          if (match) setInlineEditSnippet(match.trigger);
+        })
+        .catch(() => {});
+    }
     focusInlineTextareaAtEnd(
       '[data-testid="popup-inline-edit-form"]',
       () => inlineEditNoteId() === note.id,
@@ -2026,6 +2216,7 @@ export function MiniPopup() {
   const toggleInlineNoteEdit = (note: PopNote) => {
     if (inlineEditNoteId() === note.id) {
       setInlineEditNoteId(null);
+      setInlineEditSnippet("");
       syncPopupInputFocusOnBlur();
     } else {
       startInlineNoteEdit(note);
@@ -2113,7 +2304,15 @@ export function MiniPopup() {
           ),
         );
       }
+      if (inlineEditSnippet().trim()) {
+        await saveNoteSnippetLink(
+          inlineEditSnippet(),
+          nextTitle,
+          nextBlocks.map((b) => b.value).join("\n"),
+        );
+      }
       setInlineEditNoteId(null);
+      setInlineEditSnippet("");
       syncPopupInputFocusOnBlur();
       toast(t("popup.inlineEditedToast"));
     } catch (e) {
@@ -2695,6 +2894,9 @@ export function MiniPopup() {
           ...prev,
         ]);
       }
+      if (quickNoteSnippet().trim()) {
+        await saveNoteSnippetLink(quickNoteSnippet(), title, body);
+      }
       if (targetFolderId && targetFolderId !== "pano") {
         setActiveCatId(targetFolderId);
       }
@@ -2702,6 +2904,7 @@ export function MiniPopup() {
       setQuickNoteBody("");
       setQuickNoteTags("");
       setQuickNoteDomains("");
+      setQuickNoteSnippet("");
       setQuickNotePinned(false);
       setQuickNoteLocked(false);
       setQuickNoteOpen(false);
@@ -2766,6 +2969,18 @@ export function MiniPopup() {
         if (noteCatId && noteCatId !== "pano") {
           recordNoteUse(noteCatId, noteId, 1.0);
           setLastUsedNoteId(noteId);
+        }
+        const ctxKey = activeContextKey();
+        const noteObj = notes().find((x) => x.id === noteId);
+        if (
+          ctxKey &&
+          noteObj &&
+          !noteMatchesContext(noteObj) &&
+          !isContextNoteSuggestionDismissed(ctxKey, noteObj.id)
+        ) {
+          if (recordContextNoteUse(ctxKey, noteObj.id) >= 2) {
+            setCtxBindSuggestion({ ctxKey, note: noteObj });
+          }
         }
       }
       await finishPasteOutcome(outcome, t("ctx.clipCopied"));
@@ -3699,6 +3914,7 @@ export function MiniPopup() {
         if (ev.key === "Escape") {
           ev.stopPropagation();
           setInlineEditNoteId(null);
+          setInlineEditSnippet("");
           syncPopupInputFocusOnBlur();
         }
       }}
@@ -3876,6 +4092,47 @@ export function MiniPopup() {
           onBlur={syncPopupInputFocusOnBlur}
           onInput={(e) => setInlineEditDomains(e.currentTarget.value)}
         />
+        <input
+          class="input"
+          data-testid="popup-inline-edit-snippet"
+          style={{ flex: "1 1 100px" }}
+          placeholder={t("popup.snippetTriggerPh")}
+          value={inlineEditSnippet()}
+          onFocus={() => {
+            if (inTauri) void setPopupSearchFocus(true);
+          }}
+          onBlur={syncPopupInputFocusOnBlur}
+          onInput={(e) => setInlineEditSnippet(e.currentTarget.value)}
+        />
+      </div>
+      <div style={{ display: "flex", gap: "4px", "flex-wrap": "wrap" }}>
+        {(
+          [
+            [t("popup.tplChipAsk"), "{{girdi:Ad}}"],
+            [t("popup.tplChipDate"), "{{tarih}}"],
+            [t("popup.tplChipTime"), "{{saat}}"],
+            [t("popup.tplChipClip"), "{{pano}}"],
+          ] as const
+        ).map(([lbl, tok]) => (
+          <button
+            type="button"
+            class="btn xs"
+            onClick={() =>
+              setInlineEditBlocks((prev) => {
+                if (prev.length === 0) return prev;
+                const copy = [...prev];
+                const last = copy[copy.length - 1];
+                copy[copy.length - 1] = {
+                  ...last,
+                  value: last.value ? `${last.value} ${tok}` : tok,
+                };
+                return copy;
+              })
+            }
+          >
+            {lbl}
+          </button>
+        ))}
       </div>
       <div
         style={{
@@ -3911,6 +4168,7 @@ export function MiniPopup() {
             class="btn xs"
             onClick={() => {
               setInlineEditNoteId(null);
+              setInlineEditSnippet("");
               syncPopupInputFocusOnBlur();
             }}
           >
@@ -3957,6 +4215,17 @@ export function MiniPopup() {
                 onClick={() => toggleStickyPopup()}
               >
                 <SfIcon name="pinTop" size={12} />
+              </button>
+              <button
+                type="button"
+                data-testid="popup-help-toggle"
+                class={`btn xs ${kbdHelpOpen() ? "primary" : ""}`}
+                title={t("popup.helpBtnTitle")}
+                aria-label={t("popup.helpBtnTitle")}
+                style={{ padding: "2px 6px", "font-weight": "700" }}
+                onClick={() => setKbdHelpOpen((v) => !v)}
+              >
+                ?
               </button>
             </div>
 
@@ -4234,6 +4503,117 @@ export function MiniPopup() {
         </div>
 
         <div class="popup-body" ref={popupBodyRef} tabIndex={-1} style={{ outline: "none" }}>
+          <Show when={kbdHelpOpen()}>
+            <div
+              class="popup-quick-card"
+              data-testid="popup-kbd-help-card"
+              style={{ "margin-bottom": "6px", "font-size": "11.5px", gap: "6px" }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  "justify-content": "space-between",
+                  "align-items": "center",
+                }}
+              >
+                <strong>{t("popup.helpTitle")}</strong>
+                <button type="button" class="btn xs" onClick={() => setKbdHelpOpen(false)}>
+                  Esc
+                </button>
+              </div>
+              <div
+                style={{
+                  display: "grid",
+                  "grid-template-columns": "1fr 1fr",
+                  gap: "4px 10px",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <span>{t("popup.helpNav")}</span>
+                <span>{t("popup.helpCat")}</span>
+                <span>{t("popup.helpTab")}</span>
+                <span>{t("popup.helpJump")}</span>
+                <span>{t("popup.helpEnter")}</span>
+                <span>{t("popup.helpAltEnter")}</span>
+                <span>{t("popup.helpMulti")}</span>
+                <span>{t("popup.helpCopy")}</span>
+                <span>{t("popup.helpEdit")}</span>
+                <span>{t("popup.helpPeek")}</span>
+                <span>{t("popup.helpPinDel")}</span>
+                <span>{t("popup.helpRepeat")}</span>
+              </div>
+            </div>
+          </Show>
+          <Show when={ctxBindSuggestion()}>
+            {(sug) => (
+              <div
+                class="popup-quick-card"
+                data-testid="popup-ctx-suggest-banner"
+                style={{
+                  "margin-bottom": "6px",
+                  display: "flex",
+                  "flex-direction": "row",
+                  "align-items": "center",
+                  "justify-content": "space-between",
+                  gap: "6px",
+                  "font-size": "11.5px",
+                }}
+              >
+                <span style={{ overflow: "hidden", "text-overflow": "ellipsis" }}>
+                  {t("popup.ctxSuggestBind", { ctx: sug().ctxKey })}{" "}
+                  <strong>{sug().note.title}</strong>
+                </span>
+                <div style={{ display: "flex", gap: "4px", "flex-shrink": "0" }}>
+                  <button
+                    type="button"
+                    class="btn xs primary"
+                    data-testid="popup-ctx-suggest-bind-btn"
+                    onClick={async () => {
+                      const { ctxKey, note } = sug();
+                      const nextDomains = Array.from(new Set([...(note.domains ?? []), ctxKey]));
+                      try {
+                        if (inTauri) {
+                          await notesUpsert({
+                            id: note.id,
+                            folderId: note.categoryId,
+                            title: note.title,
+                            category: note.categoryId,
+                            isLocked: note.isLocked,
+                            targetDomains: nextDomains,
+                            tags: note.tags ?? [],
+                          });
+                          await hydratePopup();
+                        } else {
+                          setNotes((prev) =>
+                            prev.map((x) =>
+                              x.id === note.id ? { ...x, domains: nextDomains } : x,
+                            ),
+                          );
+                        }
+                        setCtxBindSuggestion(null);
+                        toast(t("popup.ctxBoundToast"));
+                      } catch (e) {
+                        toast(formatIpcError(e));
+                      }
+                    }}
+                  >
+                    {t("popup.ctxSuggestBindBtn")}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn xs"
+                    data-testid="popup-ctx-suggest-dismiss-btn"
+                    onClick={() => {
+                      dismissContextNoteSuggestion(sug().ctxKey, sug().note.id);
+                      setCtxBindSuggestion(null);
+                    }}
+                  >
+                    {t("popup.ctxSuggestDismiss")}
+                  </button>
+                </div>
+              </div>
+            )}
+          </Show>
           <Show when={uipiBanner()}>
             {(ub) => (
               <div
@@ -4480,6 +4860,40 @@ export function MiniPopup() {
                   onBlur={syncPopupInputFocusOnBlur}
                   onInput={(e) => setQuickNoteDomains(e.currentTarget.value)}
                 />
+                <input
+                  class="input"
+                  data-testid="popup-quick-note-snippet"
+                  style={{ flex: "1 1 100px" }}
+                  placeholder={t("popup.snippetTriggerPh")}
+                  value={quickNoteSnippet()}
+                  onFocus={() => {
+                    if (inTauri) void setPopupSearchFocus(true);
+                  }}
+                  onBlur={syncPopupInputFocusOnBlur}
+                  onInput={(e) => setQuickNoteSnippet(e.currentTarget.value)}
+                />
+              </div>
+              <div style={{ display: "flex", gap: "4px", "flex-wrap": "wrap" }}>
+                {(
+                  [
+                    [t("popup.tplChipAsk"), "{{girdi:Ad}}"],
+                    [t("popup.tplChipDate"), "{{tarih}}"],
+                    [t("popup.tplChipTime"), "{{saat}}"],
+                    [t("popup.tplChipClip"), "{{pano}}"],
+                  ] as const
+                ).map(([lbl, tok]) => (
+                  <button
+                    type="button"
+                    class="btn xs"
+                    data-testid={`popup-tpl-chip-${tok}`}
+                    onClick={() => {
+                      setQuickNoteBody((prev) => (prev ? `${prev} ${tok}` : tok));
+                      quickNoteBodyRef?.focus();
+                    }}
+                  >
+                    {lbl}
+                  </button>
+                ))}
               </div>
               <div style={{ display: "flex", gap: "4px", "justify-content": "flex-end" }}>
                 <button
@@ -5109,6 +5523,8 @@ export function MiniPopup() {
                     ["files", t("clip.filterFiles")],
                     ["url", t("popup.filterLink")],
                     ["image", t("popup.filterImg")],
+                    ["code", t("popup.clipFilterCode")],
+                    ["numbers", t("popup.clipFilterNumbers")],
                   ] as const
                 ).map(([fk, fl]) => (
                   <button
@@ -5149,6 +5565,14 @@ export function MiniPopup() {
                     : t("popup.bulkSelect")}
                 </button>
                 <Show when={clips().length > 0}>
+                  <button
+                    type="button"
+                    data-testid="popup-clean-24h-btn"
+                    class="btn xs pano-toolbar-btn"
+                    onClick={() => void cleanOldUnpinnedClips24h()}
+                  >
+                    {t("popup.clipClean24h")}
+                  </button>
                   <button
                     type="button"
                     class="btn xs pano-toolbar-btn danger"
@@ -5898,6 +6322,35 @@ export function MiniPopup() {
                 <button type="button" class="btn xs" onClick={() => setNoteFilter("all")}>
                   {t("popup.filterAll")}
                 </button>
+              </div>
+            </Show>
+            <Show
+              when={
+                categories().length > 0 &&
+                notes().length === 0 &&
+                !quickNoteOpen() &&
+                !openNoteObj()
+              }
+            >
+              <div
+                class="popup-quick-card"
+                data-testid="popup-starter-notes-card"
+                style={{ margin: "6px 0", padding: "12px", gap: "8px" }}
+              >
+                <strong style={{ "font-size": "12.5px" }}>{t("popup.starterCardTitle")}</strong>
+                <div style={{ "font-size": "11.5px", color: "var(--text-secondary)" }}>
+                  {t("popup.starterCardDesc")}
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    class="btn xs primary"
+                    data-testid="popup-starter-notes-btn"
+                    onClick={() => void createStarterNotes()}
+                  >
+                    {t("popup.starterCardBtn")}
+                  </button>
+                </div>
               </div>
             </Show>
             <For each={visibleCatNotes()}>

@@ -8,6 +8,8 @@ export interface CategoryMemoryState {
   lastUsedAt: number;
   scores: Record<string, CategoryFrecencyEntry>;
   lastNoteByCategory?: Record<string, string>;
+  contextNoteCounts?: Record<string, number>;
+  dismissedContextSuggestions?: Record<string, boolean>;
 }
 
 const STORAGE_KEY_PREFIX = "panom_popup_cat_frecency_v1";
@@ -33,6 +35,8 @@ function emptyState(): CategoryMemoryState {
     lastUsedAt: 0,
     scores: {},
     lastNoteByCategory: {},
+    contextNoteCounts: {},
+    dismissedContextSuggestions: {},
   };
 }
 
@@ -52,6 +56,14 @@ export function loadCategoryMemory(): CategoryMemoryState {
       lastNoteByCategory:
         parsed.lastNoteByCategory && typeof parsed.lastNoteByCategory === "object"
           ? (parsed.lastNoteByCategory as Record<string, string>)
+          : {},
+      contextNoteCounts:
+        parsed.contextNoteCounts && typeof parsed.contextNoteCounts === "object"
+          ? (parsed.contextNoteCounts as Record<string, number>)
+          : {},
+      dismissedContextSuggestions:
+        parsed.dismissedContextSuggestions && typeof parsed.dismissedContextSuggestions === "object"
+          ? (parsed.dismissedContextSuggestions as Record<string, boolean>)
           : {},
     };
   } catch {
@@ -119,6 +131,43 @@ export function recordNoteUse(
 export function getLastUsedNoteId(catId: string): string | null {
   if (!catId || catId === "pano") return null;
   return loadCategoryMemory().lastNoteByCategory?.[catId] ?? null;
+}
+
+function makeCtxPairKey(ctxKey: string, noteId: string): string {
+  return `${ctxKey.trim().toLowerCase()}|${noteId}`;
+}
+
+export function recordContextNoteUse(ctxKey: string, noteId: string): number {
+  const cleanCtx = ctxKey.trim().toLowerCase();
+  if (!cleanCtx || !noteId) return 0;
+  const state = loadCategoryMemory();
+  const key = makeCtxPairKey(cleanCtx, noteId);
+  const nextCount = (state.contextNoteCounts?.[key] ?? 0) + 1;
+  state.contextNoteCounts = {
+    ...(state.contextNoteCounts ?? {}),
+    [key]: nextCount,
+  };
+  saveCategoryMemory(state);
+  return nextCount;
+}
+
+export function isContextNoteSuggestionDismissed(ctxKey: string, noteId: string): boolean {
+  const cleanCtx = ctxKey.trim().toLowerCase();
+  if (!cleanCtx || !noteId) return true;
+  const key = makeCtxPairKey(cleanCtx, noteId);
+  return Boolean(loadCategoryMemory().dismissedContextSuggestions?.[key]);
+}
+
+export function dismissContextNoteSuggestion(ctxKey: string, noteId: string): void {
+  const cleanCtx = ctxKey.trim().toLowerCase();
+  if (!cleanCtx || !noteId) return;
+  const state = loadCategoryMemory();
+  const key = makeCtxPairKey(cleanCtx, noteId);
+  state.dismissedContextSuggestions = {
+    ...(state.dismissedContextSuggestions ?? {}),
+    [key]: true,
+  };
+  saveCategoryMemory(state);
 }
 
 /**

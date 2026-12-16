@@ -15,6 +15,7 @@ import {
   applyDocumentAppearance,
   applyGlassOpacity,
   type BackdropKind,
+  type BackupFolderPreset,
   changeVaultPassword,
   type DensityMode,
   type FontScaleMode,
@@ -43,6 +44,7 @@ import {
   storagePreviewRetentionPurge,
   storageRestoreBackup,
   storageRunQuotaSweep,
+  systemDetectBackupPresets,
   systemRunAutoBackupNow,
   systemSetAutoBackupPassword,
   systemUpdateAppearance,
@@ -138,6 +140,7 @@ export function SettingsDialog() {
   const [pendingRetentionDays, setPendingRetentionDays] = createSignal<number | null>(null);
   const [pendingRetentionCount, setPendingRetentionCount] = createSignal(0);
   const [secAutoLockMeeting, setSecAutoLockMeeting] = createSignal(false);
+  const [backupPresets, setBackupPresets] = createSignal<BackupFolderPreset[]>([]);
 
   const PALETTE_SWATCH_COLORS: Record<ColorPaletteId, string> = {
     sapphire: "#6366f1",
@@ -152,6 +155,10 @@ export function SettingsDialog() {
     aurora: "#14b8a6",
     sunset: "#f97316",
     lavender: "#8b5cf6",
+    crimson: "#e11d48",
+    forest: "#16a34a",
+    gold: "#eab308",
+    glacier: "#0284c7",
   };
 
   createEffect(() => {
@@ -163,6 +170,9 @@ export function SettingsDialog() {
       setRetentionPreviewCount(null);
       return;
     }
+    void systemDetectBackupPresets()
+      .then((list) => setBackupPresets(list))
+      .catch(() => {});
     if (!days || days <= 0) {
       setRetentionPreviewCount(null);
       return;
@@ -1814,6 +1824,32 @@ export function SettingsDialog() {
                         </div>
                       </div>
 
+                      <Show when={backupPresets().length > 0}>
+                        <div
+                          style={{
+                            display: "flex",
+                            "flex-wrap": "wrap",
+                            gap: "4px",
+                            "align-items": "center",
+                          }}
+                          data-testid="settings-backup-presets"
+                        >
+                          <For each={backupPresets()}>
+                            {(preset) => (
+                              <button
+                                type="button"
+                                class={`btn xs ${autoDirInput().trim() === preset.path ? "primary" : ""}`}
+                                data-testid={`settings-backup-preset-${preset.id}`}
+                                title={preset.path}
+                                onClick={() => setAutoDirInput(preset.path)}
+                              >
+                                {preset.isCloud ? "☁ " : "📁 "}
+                                {preset.label}
+                              </button>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
                       <input
                         class="input mono"
                         placeholder={t("settings.autoDirPlaceholder")}

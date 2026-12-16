@@ -5843,6 +5843,33 @@ export async function systemRunAutoBackupNow(): Promise<PanomBackupSummary> {
   return invoke<PanomBackupSummary>("system_run_auto_backup_now");
 }
 
+export interface BackupFolderPreset {
+  id: string;
+  label: string;
+  path: string;
+  isCloud: boolean;
+}
+
+export async function systemDetectBackupPresets(): Promise<BackupFolderPreset[]> {
+  if (!isTauriRuntime()) {
+    return [
+      {
+        id: "onedrive",
+        label: "OneDrive",
+        path: "C:\\Users\\Demo\\OneDrive\\ClipKeep-Backups",
+        isCloud: true,
+      },
+      {
+        id: "desktop",
+        label: "Desktop",
+        path: "C:\\Users\\Demo\\Desktop\\ClipKeep-Backups",
+        isCloud: false,
+      },
+    ];
+  }
+  return invoke<BackupFolderPreset[]>("system_detect_backup_presets");
+}
+
 export async function systemSetActiveProfile(profileId: string): Promise<string> {
   if (!isTauriRuntime()) {
     const clean = profileId.trim().toLowerCase() || "all";
