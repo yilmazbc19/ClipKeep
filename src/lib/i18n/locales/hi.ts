@@ -985,4 +985,8 @@ export const hi: LocaleDictionary = {
   "popup.entityUrl": "लिंक",
   "popup.onboardCloudBtn": "2. क्लाउड बैकअप जोड़ें",
   "popup.onboardCloudDone": "क्लाउड बैकअप तैयार",
+  "settings.updateAvailable": "नया संस्करण उपलब्ध: v{ver}",
+  "settings.updateBtn": "अपडेट जांचें",
+  "settings.updateLabel": "ऐप अपडेट",
+  "settings.updateUpToDate": "आपका ऐप नवीनतम है (v{ver})",
 };

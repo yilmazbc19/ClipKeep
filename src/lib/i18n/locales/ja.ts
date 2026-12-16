@@ -991,4 +991,8 @@ export const ja: LocaleDictionary = {
   "popup.entityUrl": "リンク",
   "popup.onboardCloudBtn": "2. クラウドバックアップ",
   "popup.onboardCloudDone": "クラウド設定完了",
+  "settings.updateAvailable": "新しいバージョン: v{ver}",
+  "settings.updateBtn": "更新を確認",
+  "settings.updateLabel": "アップデート",
+  "settings.updateUpToDate": "最新バージョンです (v{ver})",
 };

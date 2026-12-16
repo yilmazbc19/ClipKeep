@@ -1034,6 +1034,10 @@ export const TRANSLATION_KEYS = [
   "popup.entityPhone",
   "popup.onboardCloudBtn",
   "popup.onboardCloudDone",
+  "settings.updateLabel",
+  "settings.updateBtn",
+  "settings.updateUpToDate",
+  "settings.updateAvailable",
 ] as const;
 
 export type TranslationKey = (typeof TRANSLATION_KEYS)[number];

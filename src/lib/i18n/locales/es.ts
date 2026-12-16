@@ -995,4 +995,8 @@ export const es: LocaleDictionary = {
   "popup.entityUrl": "Enlace",
   "popup.onboardCloudBtn": "2. Vincular copia en la nube",
   "popup.onboardCloudDone": "Copia en la nube lista",
+  "settings.updateAvailable": "Nueva versión disponible: v{ver}",
+  "settings.updateBtn": "Buscar actualizaciones",
+  "settings.updateLabel": "Actualizaciones",
+  "settings.updateUpToDate": "Estás al día (v{ver})",
 };

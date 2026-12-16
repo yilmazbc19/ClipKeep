@@ -12,11 +12,13 @@ import {
   t,
 } from "../lib/i18n";
 import {
+  APP_VERSION,
   applyDocumentAppearance,
   applyGlassOpacity,
   type BackdropKind,
   type BackupFolderPreset,
   changeVaultPassword,
+  checkLatestGithubRelease,
   type DensityMode,
   type FontScaleMode,
   formatIpcError,
@@ -141,6 +143,8 @@ export function SettingsDialog() {
   const [pendingRetentionCount, setPendingRetentionCount] = createSignal(0);
   const [secAutoLockMeeting, setSecAutoLockMeeting] = createSignal(false);
   const [backupPresets, setBackupPresets] = createSignal<BackupFolderPreset[]>([]);
+  const [updateStatusMsg, setUpdateStatusMsg] = createSignal<string | null>(null);
+  const [updateChecking, setUpdateChecking] = createSignal(false);
 
   const PALETTE_SWATCH_COLORS: Record<ColorPaletteId, string> = {
     sapphire: "#6366f1",
@@ -603,6 +607,42 @@ export function SettingsDialog() {
                           {Math.round((opacityDraft() ?? s.appearance().opacity ?? 0.92) * 100)}%
                         </span>
                       </div>
+                    </div>
+
+                    <div class="setting-row">
+                      <div class="setting-info">
+                        <span class="setting-label">
+                          {t("settings.updateLabel")} (v{APP_VERSION})
+                        </span>
+                        <span class="setting-desc">
+                          {updateStatusMsg() ?? "github.com/yilmazbc19/ClipKeep"}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        class="btn sm"
+                        data-testid="settings-check-updates-btn"
+                        disabled={updateChecking()}
+                        onClick={async () => {
+                          setUpdateChecking(true);
+                          try {
+                            const res = await checkLatestGithubRelease();
+                            const msg = res.hasUpdate
+                              ? t("settings.updateAvailable", { ver: res.latestVersion })
+                              : t("settings.updateUpToDate", { ver: res.currentVersion });
+                            setUpdateStatusMsg(msg);
+                            s.toast(msg);
+                          } catch (e) {
+                            const msg = formatIpcError(e);
+                            setUpdateStatusMsg(msg);
+                            s.toast(msg);
+                          } finally {
+                            setUpdateChecking(false);
+                          }
+                        }}
+                      >
+                        {t("settings.updateBtn")}
+                      </button>
                     </div>
                   </div>
                 </div>

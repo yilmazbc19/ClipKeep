@@ -984,4 +984,8 @@ export const zh: LocaleDictionary = {
   "popup.entityUrl": "链接",
   "popup.onboardCloudBtn": "2. 关联云端备份",
   "popup.onboardCloudDone": "云端备份就绪",
+  "settings.updateAvailable": "发现新版本: v{ver}",
+  "settings.updateBtn": "检查更新",
+  "settings.updateLabel": "应用更新",
+  "settings.updateUpToDate": "已是最新版本 (v{ver})",
 };

@@ -991,4 +991,8 @@ export const ru: LocaleDictionary = {
   "popup.entityUrl": "Ссылка",
   "popup.onboardCloudBtn": "2. Облачный бэкап",
   "popup.onboardCloudDone": "Облачный бэкап готов",
+  "settings.updateAvailable": "Доступна новая версия: v{ver}",
+  "settings.updateBtn": "Проверить обновления",
+  "settings.updateLabel": "Обновления",
+  "settings.updateUpToDate": "Установлена последняя версия (v{ver})",
 };

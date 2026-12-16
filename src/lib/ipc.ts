@@ -5870,6 +5870,49 @@ export async function systemDetectBackupPresets(): Promise<BackupFolderPreset[]>
   return invoke<BackupFolderPreset[]>("system_detect_backup_presets");
 }
 
+export interface ReleaseCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseUrl: string;
+}
+
+export const APP_VERSION = "0.1.2";
+
+function compareSemver(a: string, b: string): number {
+  const pa = a
+    .replace(/^v/i, "")
+    .split(".")
+    .map((n) => Number.parseInt(n, 10) || 0);
+  const pb = b
+    .replace(/^v/i, "")
+    .split(".")
+    .map((n) => Number.parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+export async function checkLatestGithubRelease(): Promise<ReleaseCheckResult> {
+  const res = await fetch("https://api.github.com/repos/yilmazbc19/ClipKeep/releases/latest", {
+    headers: { Accept: "application/vnd.github+json" },
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) {
+    throw new Error(`GitHub HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as { tag_name?: string; html_url?: string };
+  const latest = (data.tag_name ?? APP_VERSION).replace(/^v/i, "");
+  return {
+    currentVersion: APP_VERSION,
+    latestVersion: latest,
+    hasUpdate: compareSemver(latest, APP_VERSION) > 0,
+    releaseUrl: data.html_url || "https://github.com/yilmazbc19/ClipKeep/releases/latest",
+  };
+}
+
 export async function systemSetActiveProfile(profileId: string): Promise<string> {
   if (!isTauriRuntime()) {
     const clean = profileId.trim().toLowerCase() || "all";

@@ -28,7 +28,12 @@ ClipKeep transforms your Windows clipboard from a forgettable single-slot buffer
 
 ---
 
-## Real Multi-Theme Screenshots
+## Real Multi-Theme Screenshots & Live Demo
+
+### Interactive Zero-Mouse Workflow (`Alt+C` Demo)
+Watch `Alt+C` open directly on your notes, switch categories with `←→`, jump straight to Clips with `Tab`, expand smart entity & transform chips, and pull up the `F1` Shortcut Guide — all without touching the mouse:
+
+![ClipKeep Zero-Mouse Demo](docs/screenshots/demo.gif)
 
 ### Mini Pano — Zero-Mouse Floating Quick Overlay (`Alt+C`)
 Opens directly focused on your **most recently used category and last-pasted note** (with a subtle `Last` badge and time-decayed frecency ranking). Navigate notes with `↑↓`, switch categories with `←→`, jump straight to Clips with `Tab`, and paste with `Enter` — without ever touching the mouse.
@@ -100,6 +105,7 @@ Designed for power users who hate reaching for the mouse:
 - **Incognito & Password Manager Protection:** Honors Windows clipboard privacy markers (`ExcludeClipboardContentFromMonitor`, `CanIncludeInClipboardHistory`) and auto-expires sensitive clips.
 - **Privacy Blur & Capture Shield:** Instant screen-blur shield (`Alt+B` / `/gizle` / eye button) plus OS-level screen-capture protection.
 - **1-Click Cloud Folder Auto-Backup:** Automatically detects installed **OneDrive**, **Google Drive**, **Dropbox**, **Documents**, and **Desktop** folders for encrypted scheduled `.panombackup` snapshots.
+- **In-App Release Update Checker:** Check for new ClipKeep releases on GitHub directly from Settings (`App Updates`).
 
 ### 5. Offline OCR, QR Suite, Image Redaction & Built-In 2FA
 - **Native Windows OCR (`Windows.Media.Ocr`):** Capture screen regions (`Alt+Shift+O`) or extract text and entities from copied images completely offline.

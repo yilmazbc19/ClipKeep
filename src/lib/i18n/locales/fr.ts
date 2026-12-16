@@ -999,4 +999,8 @@ export const fr: LocaleDictionary = {
   "popup.entityUrl": "Lien",
   "popup.onboardCloudBtn": "2. Lier sauvegarde cloud",
   "popup.onboardCloudDone": "Sauvegarde cloud prête",
+  "settings.updateAvailable": "Nouvelle version disponible : v{ver}",
+  "settings.updateBtn": "Vérifier les mises à jour",
+  "settings.updateLabel": "Mises à jour",
+  "settings.updateUpToDate": "À jour (v{ver})",
 };

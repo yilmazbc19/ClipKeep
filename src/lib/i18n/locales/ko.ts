@@ -987,4 +987,8 @@ export const ko: LocaleDictionary = {
   "popup.entityUrl": "링크",
   "popup.onboardCloudBtn": "2. 클라우드 백업 연결",
   "popup.onboardCloudDone": "클라우드 백업 준비됨",
+  "settings.updateAvailable": "새 버전 출시: v{ver}",
+  "settings.updateBtn": "업데이트 확인",
+  "settings.updateLabel": "앱 업데이트",
+  "settings.updateUpToDate": "최신 버전입니다 (v{ver})",
 };

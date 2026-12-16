@@ -1007,4 +1007,8 @@ export const tr: LocaleDictionary = {
   "popup.entityUrl": "Link",
   "popup.onboardCloudBtn": "2. Yedeği Buluta Bağla",
   "popup.onboardCloudDone": "Bulut yedeği hazır",
+  "settings.updateAvailable": "Yeni sürüm hazır: v{ver}",
+  "settings.updateBtn": "Güncellemeleri Denetle",
+  "settings.updateLabel": "Sürüm Güncellemeleri",
+  "settings.updateUpToDate": "En güncel sürüm ({ver}) kullanılıyor",
 };

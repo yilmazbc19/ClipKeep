@@ -123,7 +123,7 @@ import {
   setActiveCategoryMemoryProfile,
   sortNotesByContextAndPin,
 } from "../lib/popupCategoryMemory";
-import { extractTextEntities, fuzzyMatchScore } from "../lib/smartTextHelpers";
+import { fuzzyMatchScore } from "../lib/smartTextHelpers";
 import {
   clearRememberedTemplatePrompts,
   formatTabChainOutcomeMessage,
@@ -150,7 +150,9 @@ import {
   formatClipSubline,
   getClipSemanticBadge,
 } from "../studio/types";
+import { ClipSmartStrip } from "./ClipSmartStrip";
 import { QuickActionsPanel } from "./QuickActionsPanel";
+import { ShortcutHelpCard } from "./ShortcutHelpCard";
 
 interface PopCategory {
   id: string;
@@ -3745,67 +3747,14 @@ export function MiniPopup() {
     await pasteIntoTarget(joined, isSec, undefined, n.id, { burnAfterPasteNote: n });
   };
 
-  const entityChipLabel = (kind: "iban" | "url" | "email" | "phone"): string => {
-    if (kind === "iban") return t("popup.entityIban");
-    if (kind === "url") return t("popup.entityUrl");
-    if (kind === "email") return t("popup.entityEmail");
-    return t("popup.entityPhone");
-  };
-
-  const renderClipSmartStrip = (rawText: string, isSensitive: boolean, clipId?: string) => {
-    if (!rawText || isSensitive) return null;
-    const entities = extractTextEntities(rawText);
-    const transforms: Array<[QuickTransformKind, string]> = [
-      ["upper", t("popup.txUpper")],
-      ["lower", t("popup.txLower")],
-      ["title", t("popup.txTitle")],
-      ["cleanSpaces", t("popup.txTrim")],
-    ];
-    return (
-      <div
-        class="p-smart-strip"
-        style={{
-          display: "flex",
-          "flex-wrap": "wrap",
-          gap: "4px",
-          padding: "4px 6px 2px",
-        }}
-      >
-        <For each={entities}>
-          {(ent) => (
-            <button
-              type="button"
-              class="btn xs primary"
-              data-testid={`popup-entity-chip-${ent.kind}`}
-              title={ent.value}
-              onClick={(ev) => {
-                ev.stopPropagation();
-                void pasteIntoTarget(ent.value, false, clipId);
-              }}
-            >
-              {entityChipLabel(ent.kind)}
-            </button>
-          )}
-        </For>
-        <For each={transforms}>
-          {([kind, label]) => (
-            <button
-              type="button"
-              class="btn xs"
-              data-testid={`popup-tx-chip-${kind}`}
-              onClick={(ev) => {
-                ev.stopPropagation();
-                const out = applyQuickTextTransform(rawText, kind);
-                void pasteIntoTarget(out, false, clipId);
-              }}
-            >
-              {label}
-            </button>
-          )}
-        </For>
-      </div>
-    );
-  };
+  const renderClipSmartStrip = (rawText: string, isSensitive: boolean, clipId?: string) => (
+    <ClipSmartStrip
+      rawText={rawText}
+      isSensitive={isSensitive}
+      clipId={clipId}
+      onPasteText={(val, cid) => void pasteIntoTarget(val, false, cid)}
+    />
+  );
 
   const renderExpandedNoteBlocks = (note: PopNote) => (
     <div class="p-expanded-body">
@@ -4596,47 +4545,7 @@ export function MiniPopup() {
         </div>
 
         <div class="popup-body" ref={popupBodyRef} tabIndex={-1} style={{ outline: "none" }}>
-          <Show when={kbdHelpOpen()}>
-            <div
-              class="popup-quick-card"
-              data-testid="popup-kbd-help-card"
-              style={{ "margin-bottom": "6px", "font-size": "11.5px", gap: "6px" }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  "justify-content": "space-between",
-                  "align-items": "center",
-                }}
-              >
-                <strong>{t("popup.helpTitle")}</strong>
-                <button type="button" class="btn xs" onClick={() => setKbdHelpOpen(false)}>
-                  Esc
-                </button>
-              </div>
-              <div
-                style={{
-                  display: "grid",
-                  "grid-template-columns": "1fr 1fr",
-                  gap: "4px 10px",
-                  color: "var(--text-secondary)",
-                }}
-              >
-                <span>{t("popup.helpNav")}</span>
-                <span>{t("popup.helpCat")}</span>
-                <span>{t("popup.helpTab")}</span>
-                <span>{t("popup.helpJump")}</span>
-                <span>{t("popup.helpEnter")}</span>
-                <span>{t("popup.helpAltEnter")}</span>
-                <span>{t("popup.helpMulti")}</span>
-                <span>{t("popup.helpCopy")}</span>
-                <span>{t("popup.helpEdit")}</span>
-                <span>{t("popup.helpPeek")}</span>
-                <span>{t("popup.helpPinDel")}</span>
-                <span>{t("popup.helpRepeat")}</span>
-              </div>
-            </div>
-          </Show>
+          <ShortcutHelpCard open={kbdHelpOpen()} onClose={() => setKbdHelpOpen(false)} />
           <Show when={ctxBindSuggestion()}>
             {(sug) => (
               <div

@@ -986,4 +986,8 @@ export const ar: LocaleDictionary = {
   "popup.entityUrl": "رابط",
   "popup.onboardCloudBtn": "2. ربط النسخ السحابي",
   "popup.onboardCloudDone": "النسخ السحابي جاهز",
+  "settings.updateAvailable": "يتوفر إصدار جديد: v{ver}",
+  "settings.updateBtn": "التحقق من التحديثات",
+  "settings.updateLabel": "تحديثات التطبيق",
+  "settings.updateUpToDate": "أنت تستخدم أحدث إصدار (v{ver})",
 };
