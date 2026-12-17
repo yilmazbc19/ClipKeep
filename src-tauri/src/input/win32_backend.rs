@@ -93,6 +93,9 @@ pub mod platform {
     const HOTKEY_QUICK_CAPTURE_ID: i32 = 0x5049;
     const HOTKEY_REPEAT_LAST_ID: i32 = 0x504A;
     const HOTKEY_REPEAT_LAST_PLAIN_ID: i32 = 0x504B;
+    const HOTKEY_QUICK_SLOT_1_ID: i32 = 0x504C;
+    const HOTKEY_QUICK_SLOT_2_ID: i32 = 0x504D;
+    const HOTKEY_QUICK_SLOT_3_ID: i32 = 0x504E;
     const WM_APP_SYNC_HOOK: u32 = WM_APP + 1;
     const WM_APP_STOP: u32 = WM_APP + 2;
     const WM_APP_SYNC_QUICK_HOTKEY: u32 = WM_APP + 3;
@@ -682,6 +685,12 @@ pub mod platform {
                         } else if wparam == usize::try_from(HOTKEY_REPEAT_LAST_PLAIN_ID).unwrap_or(0)
                         {
                             Some(HookEventKind::RepeatLastPlainHotkey)
+                        } else if wparam == usize::try_from(HOTKEY_QUICK_SLOT_1_ID).unwrap_or(0) {
+                            Some(HookEventKind::QuickSlotHotkey { slot: 0 })
+                        } else if wparam == usize::try_from(HOTKEY_QUICK_SLOT_2_ID).unwrap_or(0) {
+                            Some(HookEventKind::QuickSlotHotkey { slot: 1 })
+                        } else if wparam == usize::try_from(HOTKEY_QUICK_SLOT_3_ID).unwrap_or(0) {
+                            Some(HookEventKind::QuickSlotHotkey { slot: 2 })
                         } else if wparam == usize::try_from(HOTKEY_ALT_V_ID).unwrap_or(0) {
                             Some(HookEventKind::HotkeyForced)
                         } else {
@@ -1573,6 +1582,15 @@ pub mod platform {
                 sync_secondary_hotkey_slot(hwnd, id, mods, vk, enabled, flag, label);
             }
         }
+        for (id, vk) in [
+            (HOTKEY_QUICK_SLOT_1_ID, 0x31_u32),
+            (HOTKEY_QUICK_SLOT_2_ID, 0x32_u32),
+            (HOTKEY_QUICK_SLOT_3_ID, 0x33_u32),
+        ] {
+            unsafe {
+                let _ = RegisterHotKey(hwnd, id, MOD_CONTROL | MOD_ALT, vk);
+            }
+        }
     }
 
     #[allow(unsafe_code)]
@@ -2057,6 +2075,9 @@ pub mod platform {
                     let _ = UnregisterHotKey(ctx.hwnd, HOTKEY_QUICK_CAPTURE_ID);
                     let _ = UnregisterHotKey(ctx.hwnd, HOTKEY_REPEAT_LAST_ID);
                     let _ = UnregisterHotKey(ctx.hwnd, HOTKEY_REPEAT_LAST_PLAIN_ID);
+                    let _ = UnregisterHotKey(ctx.hwnd, HOTKEY_QUICK_SLOT_1_ID);
+                    let _ = UnregisterHotKey(ctx.hwnd, HOTKEY_QUICK_SLOT_2_ID);
+                    let _ = UnregisterHotKey(ctx.hwnd, HOTKEY_QUICK_SLOT_3_ID);
                     let _ = DestroyWindow(ctx.hwnd);
                 }
             });
@@ -2117,6 +2138,8 @@ pub mod platform {
                     sink.on_repeat_last_hotkey();
                 } else if matches!(ev.kind, HookEventKind::RepeatLastPlainHotkey) {
                     sink.on_repeat_last_plain_hotkey();
+                } else if let HookEventKind::QuickSlotHotkey { slot } = ev.kind {
+                    sink.on_quick_slot_hotkey(slot);
                 }
                 for action in pipeline.process_event(&ev, &active_cfg) {
                     dispatch_action(rt, &active_cfg, sink, action);

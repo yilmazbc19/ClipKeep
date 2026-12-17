@@ -12,7 +12,7 @@ use crate::popup_win32::{
     is_hwnd_foreground_or_child, is_hwnd_visible_and_unminimized,
     position_and_show_hud_noactivate, position_and_show_noactivate_sized,
     position_and_show_picker_noactivate, resize_hud_noactivate, resize_picker_noactivate,
-    resize_popup_noactivate, set_ghost_peek_mode, set_search_focus_mode,
+    move_popup_noactivate_delta, resize_popup_noactivate, set_ghost_peek_mode, set_search_focus_mode,
 };
 use crate::state::{AppState, POPUP_IDLE_DESTROY_SECS};
 use crate::win32_backdrop::{
@@ -252,8 +252,17 @@ pub fn show_popup_at(app: &AppHandle, anchor: AnchorSource, target_hwnd: isize) 
     set_ghost_peek_mode(hwnd, &state.popup_guard, false);
     state.popup_guard.visible.store(true, Ordering::Release);
     set_webview_low_memory_for_guard(&win, false, Arc::clone(&state.popup_guard));
-    let (dw, dh) =
-        crate::popup_win32::popup_dimensions_for_size(&state.system_runtime.appearance().popup_size);
+    let app_cfg = state.system_runtime.appearance();
+    let (dw, dh) = crate::popup_win32::resolve_popup_dimensions(
+        &app_cfg.popup_size,
+        app_cfg.popup_custom_width,
+        app_cfg.popup_custom_height,
+    );
+    let pinned_pos = if app_cfg.popup_pinned_position {
+        app_cfg.popup_custom_x.zip(app_cfg.popup_custom_y)
+    } else {
+        None
+    };
     let placement = position_and_show_noactivate_sized(
         hwnd,
         anchor,
@@ -261,6 +270,7 @@ pub fn show_popup_at(app: &AppHandle, anchor: AnchorSource, target_hwnd: isize) 
         &state.popup_guard,
         dw,
         dh,
+        pinned_pos,
     );
     install_noactivate_chrome(hwnd, &state.popup_guard);
 
@@ -326,6 +336,8 @@ fn arm_popup_keyboard_handler(app: &AppHandle, state: &AppState) {
                 }
                 PopupKeyAction::ArrowUp
                 | PopupKeyAction::ArrowDown
+                | PopupKeyAction::ResizeShorter
+                | PopupKeyAction::ResizeTaller
                 | PopupKeyAction::PrevCategory
                 | PopupKeyAction::NextCategory
                 | PopupKeyAction::SwitchTab
@@ -355,6 +367,8 @@ fn arm_popup_keyboard_handler(app: &AppHandle, state: &AppState) {
                     let (act, plain, enter, slot) = match action {
                         PopupKeyAction::ArrowUp => ("arrowUp", false, false, None),
                         PopupKeyAction::ArrowDown => ("arrowDown", false, false, None),
+                        PopupKeyAction::ResizeShorter => ("resizeShorter", false, false, None),
+                        PopupKeyAction::ResizeTaller => ("resizeTaller", false, false, None),
                         PopupKeyAction::ShiftArrowUp => ("shiftArrowUp", false, false, None),
                         PopupKeyAction::ShiftArrowDown => ("shiftArrowDown", false, false, None),
                         PopupKeyAction::PrevCategory => ("prevCategory", false, false, None),
@@ -788,7 +802,9 @@ fn arm_snippet_picker_kbd(app: &AppHandle, state: &AppState) {
                 | PopupKeyAction::TrashSelected
                 | PopupKeyAction::SaveClipAsNote
                 | PopupKeyAction::PasteAllBlocks
-                | PopupKeyAction::StartTabChain => {}
+                | PopupKeyAction::StartTabChain
+                | PopupKeyAction::ResizeShorter
+                | PopupKeyAction::ResizeTaller => {}
             }
         }),
     );
@@ -822,8 +838,12 @@ pub fn close_snippet_picker(app: &AppHandle) -> PanomResult<()> {
 
 fn build_popup_window(app: &AppHandle, state: &AppState) -> PanomResult<WebviewWindow> {
     let locale = state.ui_locale();
-    let (dw, dh) =
-        crate::popup_win32::popup_dimensions_for_size(&state.system_runtime.appearance().popup_size);
+    let app_cfg = state.system_runtime.appearance();
+    let (dw, dh) = crate::popup_win32::resolve_popup_dimensions(
+        &app_cfg.popup_size,
+        app_cfg.popup_custom_width,
+        app_cfg.popup_custom_height,
+    );
     WebviewWindowBuilder::new(
         app,
         LABEL_POPUP,
@@ -844,14 +864,44 @@ fn build_popup_window(app: &AppHandle, state: &AppState) -> PanomResult<WebviewW
     .map_err(|e| PanomError::Window(e.to_string()))
 }
 
-pub fn resize_popup_for_preset(app: &AppHandle, size: &str) {
+pub fn resize_popup_for_appearance(
+    app: &AppHandle,
+    cfg: &crate::storage::profiles::SystemAppearanceConfig,
+) {
     let Some(win) = app.get_webview_window(LABEL_POPUP) else {
         return;
     };
     let state = app.state::<AppState>();
-    let (dw, dh) = crate::popup_win32::popup_dimensions_for_size(size);
+    let (dw, dh) = crate::popup_win32::resolve_popup_dimensions(
+        &cfg.popup_size,
+        cfg.popup_custom_width,
+        cfg.popup_custom_height,
+    );
     let hwnd = popup_hwnd_raw(&win);
     resize_popup_noactivate(hwnd, dw, dh, &state.popup_guard);
+}
+
+pub fn resize_popup_custom(app: &AppHandle, width: f64, height: f64) {
+    let Some(win) = app.get_webview_window(LABEL_POPUP) else {
+        return;
+    };
+    let state = app.state::<AppState>();
+    let hwnd = popup_hwnd_raw(&win);
+    resize_popup_noactivate(
+        hwnd,
+        width.clamp(300.0, 760.0),
+        height.clamp(320.0, 860.0),
+        &state.popup_guard,
+    );
+}
+
+pub fn move_popup_by_delta(app: &AppHandle, dx_phys: i32, dy_phys: i32) {
+    let Some(win) = app.get_webview_window(LABEL_POPUP) else {
+        return;
+    };
+    let state = app.state::<AppState>();
+    let hwnd = popup_hwnd_raw(&win);
+    move_popup_noactivate_delta(hwnd, dx_phys, dy_phys, &state.popup_guard);
 }
 
 pub fn sync_all_windows_capture_shield_for_window(

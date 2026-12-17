@@ -6,7 +6,7 @@ use rusqlite::Connection;
 
 use crate::error::{PanomError, PanomResult};
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 11;
+pub const CURRENT_SCHEMA_VERSION: i64 = 12;
 
 fn now_epoch_ms() -> i64 {
     i64::try_from(
@@ -399,6 +399,12 @@ CREATE INDEX IF NOT EXISTS idx_notes_sort_order
     WHERE deleted_at IS NULL;
 ";
 
+const MIGRATION_V12_SQL: &str = r"
+CREATE INDEX IF NOT EXISTS idx_folders_parent_id
+    ON folders(parent_id, sort_order)
+    WHERE deleted_at IS NULL;
+";
+
 /// Runs forward-only idempotent `STRICT` schema migrations with automatic pre-upgrade `.bak` snapshots.
 pub fn run_migrations(
     conn: &mut Connection,
@@ -422,6 +428,7 @@ pub fn run_migrations(
             (9, MIGRATION_V9_SQL),
             (10, MIGRATION_V10_SQL),
             (11, MIGRATION_V11_SQL),
+            (12, MIGRATION_V12_SQL),
         ],
     )
 }

@@ -46,6 +46,8 @@ export function ShortcutHelpCard(props: ShortcutHelpCardProps) {
           <span>{t("popup.helpPeek")}</span>
           <span>{t("popup.helpPinDel")}</span>
           <span>{t("popup.helpRepeat")}</span>
+          <span>{t("popup.helpResize")}</span>
+          <span>{t("popup.helpQuickSlots")}</span>
         </div>
       </div>
     </Show>

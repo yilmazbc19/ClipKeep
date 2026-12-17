@@ -68,6 +68,8 @@ struct BackupFolderItem {
     color: Option<String>,
     #[serde(default)]
     icon: Option<String>,
+    #[serde(default)]
+    parent_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
@@ -312,6 +314,7 @@ impl StorageEngine {
                 profile_id: f.profile_id,
                 color: f.color,
                 icon: f.icon,
+                parent_id: f.parent_id,
             })
             .collect();
 
@@ -517,15 +520,52 @@ impl StorageEngine {
             }
 
             let mut folder_id_map = std::collections::HashMap::<String, String>::new();
-            for f in &payload.folders {
-                let new_fid = self.create_folder_with_meta(
-                    &f.name,
-                    f.is_locked && diag.vault_unlocked,
-                    f.color.as_deref(),
-                    f.icon.as_deref(),
-                )?;
-                self.set_item_profile_id("folder", &new_fid, f.profile_id.as_deref())?;
-                folder_id_map.insert(f.id.clone(), new_fid);
+            let mut pending: Vec<&BackupFolderItem> = payload.folders.iter().collect();
+            while !pending.is_empty() {
+                let before_len = pending.len();
+                let mut next_pending = Vec::new();
+                for f in pending {
+                    let parent_ready = match f.parent_id.as_ref() {
+                        None => true,
+                        Some(pid) => {
+                            folder_id_map.contains_key(pid)
+                                || !payload.folders.iter().any(|x| &x.id == pid)
+                        }
+                    };
+                    if parent_ready {
+                        let mapped_parent = f
+                            .parent_id
+                            .as_ref()
+                            .and_then(|pid| folder_id_map.get(pid).cloned());
+                        let new_fid = self.create_folder_with_parent(
+                            &f.name,
+                            f.is_locked && diag.vault_unlocked,
+                            f.color.as_deref(),
+                            f.icon.as_deref(),
+                            mapped_parent.as_deref(),
+                        )?;
+                        self.set_item_profile_id("folder", &new_fid, f.profile_id.as_deref())?;
+                        folder_id_map.insert(f.id.clone(), new_fid);
+                    } else {
+                        next_pending.push(f);
+                    }
+                }
+                if next_pending.len() == before_len {
+                    // Break any theoretical cycle by inserting remaining as roots
+                    for f in next_pending {
+                        let new_fid = self.create_folder_with_parent(
+                            &f.name,
+                            f.is_locked && diag.vault_unlocked,
+                            f.color.as_deref(),
+                            f.icon.as_deref(),
+                            None,
+                        )?;
+                        self.set_item_profile_id("folder", &new_fid, f.profile_id.as_deref())?;
+                        folder_id_map.insert(f.id.clone(), new_fid);
+                    }
+                    break;
+                }
+                pending = next_pending;
             }
 
             for n in &payload.notes {
@@ -829,6 +869,9 @@ mod tests {
         let engine_a = StorageEngine::open(&paths_a).expect("open A");
         engine_a.setup_vault("VaultMasterPass!A1").expect("vault A");
         let fid = engine_a.create_folder("Taşınan Klasör", true).expect("folder");
+        let _sub_fid = engine_a
+            .create_folder_with_parent("Taşınan Alt Klasör", true, None, None, Some(&fid))
+            .expect("subfolder");
         let nid = engine_a
             .upsert_note(&UpsertNoteInput {
                 id: None,
@@ -881,7 +924,7 @@ mod tests {
             .export_panombackup_with_params(&backup_file, "BackupPass!2026", 4096, 1, 1)
             .expect("export");
         assert_eq!(sum.note_count, 1);
-        assert_eq!(sum.folder_count, 1);
+        assert_eq!(sum.folder_count, 2);
         assert_eq!(sum.totp_count, 1);
         assert_eq!(sum.snippet_count, 1);
 
@@ -924,6 +967,17 @@ mod tests {
         let totps_b = engine_b.list_totp_live(&TotpConfig::default(), now_epoch_ms() / 1000).expect("totps B");
         assert_eq!(totps_b.len(), 1);
         assert_eq!(totps_b[0].issuer, "BackupBank");
+
+        let folders_b = engine_b.list_folders().expect("folders B");
+        let parent_b = folders_b
+            .iter()
+            .find(|f| f.name == "Taşınan Klasör")
+            .expect("parent B");
+        let child_b = folders_b
+            .iter()
+            .find(|f| f.name == "Taşınan Alt Klasör")
+            .expect("child B");
+        assert_eq!(child_b.parent_id.as_deref(), Some(parent_b.id.as_str()));
 
         let snips_b = engine_b.list_snippets().expect("snips B");
         assert_eq!(snips_b.len(), 1);

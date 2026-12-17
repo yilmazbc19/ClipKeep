@@ -34,6 +34,7 @@ pub enum HookEventKind {
     QuickCaptureHotkey,
     RepeatLastHotkey,
     RepeatLastPlainHotkey,
+    QuickSlotHotkey { slot: usize },
     ForegroundChanged { hwnd: isize },
 }
 
@@ -229,6 +230,7 @@ impl LongPressStateMachine {
             | HookEventKind::QuickCaptureHotkey
             | HookEventKind::RepeatLastHotkey
             | HookEventKind::RepeatLastPlainHotkey
+            | HookEventKind::QuickSlotHotkey { .. }
             | HookEventKind::ForegroundChanged { .. } => None,
         }
     }

@@ -334,9 +334,15 @@ fn remediation_audit_regressions_all_pass() {
         preview_mode: false,
     };
     assert!(contains_template_tags("{{TARİH:YYYY}}"));
+    assert!(contains_template_tags("{{sayac}}"));
+    assert!(contains_template_tags("{{sayac:0001}}"));
     let tr_tpl = resolve_template_vars("{{GİRDİ:Müşteri}} · {{TARİH:YYYY-MM-2025+999999g}}", &ctx).expect("tr tpl");
     assert!(tr_tpl.text.starts_with("Veli · "));
     assert!(tr_tpl.text.contains("-2025"));
+    let c1 = resolve_template_vars("INV-{{sayac:0001}}", &ctx).expect("c1");
+    let c2 = resolve_template_vars("INV-{{sayac:4}}", &ctx).expect("c2");
+    assert_eq!(c1.text, "INV-0001");
+    assert_eq!(c2.text, "INV-0002");
 
     // 8. Metadata undo store + read-only quick actions filter + 8-slot seq ring
     let store = InPlaceUndoStore::default();

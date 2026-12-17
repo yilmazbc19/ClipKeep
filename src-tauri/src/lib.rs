@@ -743,6 +743,12 @@ pub fn run(opts: LaunchOptions) {
             commands::system_take_pending_studio_note,
             commands::system_update_appearance,
             commands::resize_popup_window,
+            commands::preview_popup_custom_size,
+            commands::preview_popup_move,
+            commands::save_popup_custom_size,
+            commands::save_popup_pinned_position,
+            commands::save_popup_paste_modes,
+            commands::save_popup_quick_slot_note,
             commands::storage_reorder_folders,
             commands::system_list_profiles,
             commands::system_set_active_profile,
@@ -992,6 +998,13 @@ impl TriggerSink for TauriTriggerSink {
         let handle = self.app.clone();
         tauri::async_runtime::spawn(async move {
             commands::repeat_last_paste_hotkey_async(handle, true).await;
+        });
+    }
+
+    fn on_quick_slot_hotkey(&self, slot: usize) {
+        let handle = self.app.clone();
+        tauri::async_runtime::spawn(async move {
+            commands::quick_slot_paste_hotkey_async(handle, slot).await;
         });
     }
 

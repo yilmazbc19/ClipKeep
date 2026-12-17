@@ -3464,3 +3464,47 @@ fn faz69_skip_secret_db_expiry_and_notes_reorder_persist() {
     reopened.shutdown();
     let _ = fs::remove_dir_all(&paths.root_dir);
 }
+
+#[test]
+fn v12_nested_subfolders_and_safe_promotion_on_delete() {
+    let paths = test_paths("v12_nested_subfolders");
+    let engine = StorageEngine::open(&paths).expect("open storage");
+
+    let root = engine
+        .create_folder_with_parent("İş", false, Some("#3b82f6"), None, None)
+        .expect("root");
+    let child = engine
+        .create_folder_with_parent("Müşteriler", false, None, None, Some(&root))
+        .expect("child");
+    let grandchild = engine
+        .create_folder_with_parent("VIP", false, None, None, Some(&child))
+        .expect("grandchild");
+
+    let folders = engine.list_folders().expect("list");
+    assert_eq!(folders.iter().find(|f| f.id == root).and_then(|f| f.parent_id.as_deref()), None);
+    assert_eq!(
+        folders.iter().find(|f| f.id == child).and_then(|f| f.parent_id.as_deref()),
+        Some(root.as_str())
+    );
+    assert_eq!(
+        folders
+            .iter()
+            .find(|f| f.id == grandchild)
+            .and_then(|f| f.parent_id.as_deref()),
+        Some(child.as_str())
+    );
+
+    // Deleting `child` promotes `grandchild` to `root` instead of leaving it orphaned
+    assert!(engine.delete_folder(&child).expect("delete child"));
+    let after = engine.list_folders().expect("list after");
+    assert_eq!(
+        after
+            .iter()
+            .find(|f| f.id == grandchild)
+            .and_then(|f| f.parent_id.as_deref()),
+        Some(root.as_str())
+    );
+
+    engine.shutdown();
+    let _ = fs::remove_dir_all(&paths.root_dir);
+}

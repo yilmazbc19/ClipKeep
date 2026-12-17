@@ -2,6 +2,7 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { SfIcon } from "../components/icons/Icons";
 import { type TranslationKey, t } from "../lib/i18n";
 import { openWindow } from "../lib/ipc";
+import { flattenFolderTree, getFolderDescendantIds } from "../lib/smartTextHelpers";
 import { COLOR_PALETTES, type ColorPaletteId } from "../lib/theme";
 import { useStudio } from "./StudioContext";
 import type { UiCategory } from "./types";
@@ -35,7 +36,8 @@ export function Sidebar() {
 
   const countForCat = (catId: string) => {
     if (catId === "all") return s.notes().length;
-    return s.notes().filter((n) => n.categoryId === catId).length;
+    const scope = getFolderDescendantIds(s.categories(), catId);
+    return s.notes().filter((n) => scope.has(n.categoryId)).length;
   };
 
   const openDeleteCategoryDialog = (cat: UiCategory) => {
@@ -317,8 +319,8 @@ export function Sidebar() {
               </button>
             </li>
 
-            <For each={s.categories()}>
-              {(c) => (
+            <For each={flattenFolderTree(s.categories())}>
+              {({ folder: c, depth }) => (
                 <li
                   draggable={true}
                   onDragStart={(ev) => {
@@ -355,6 +357,7 @@ export function Sidebar() {
                   }}
                   onDrop={(ev) => void handleDropOnCategory(c, ev, false, dropCatPos())}
                   class={`nav-row ${s.section() === "notes" && s.activeCatId() === c.id ? "active" : ""} ${dropCatId() === c.id && !dropCatPos() ? "drop-target" : ""} ${dropCatId() === c.id && dropCatPos() === "before" ? "drop-before" : ""} ${dropCatId() === c.id && dropCatPos() === "after" ? "drop-after" : ""}`}
+                  style={depth > 0 ? { "padding-left": `${depth * 14}px` } : undefined}
                 >
                   <button
                     type="button"
@@ -362,6 +365,9 @@ export function Sidebar() {
                     onClick={() => s.setActiveCatId(c.id)}
                     onContextMenu={(ev) => openCatCtx(ev, c)}
                   >
+                    <Show when={depth > 0}>
+                      <span style={{ opacity: "0.55", "font-size": "11px" }}>↳</span>
+                    </Show>
                     <span class={`tone-dot ${c.tone}`} />
                     <span class="nav-row-label">{c.name}</span>
                     <Show when={c.locked}>
@@ -386,6 +392,27 @@ export function Sidebar() {
       </div>
 
       <div class="sidebar-footer">
+        <div
+          data-testid="sidebar-stats-summary"
+          style={{
+            padding: "5px 8px",
+            "margin-bottom": "4px",
+            "border-radius": "8px",
+            background: "var(--bg-subtle)",
+            "font-size": "10.5px",
+            "font-weight": "600",
+            color: "var(--text-secondary)",
+            "text-align": "center",
+          }}
+        >
+          {(() => {
+            const clipPastes = s.clips().reduce((acc, c) => acc + (c.useCount ?? 0), 0);
+            const total = clipPastes + s.notes().length;
+            const mins = Math.max(1, Math.round((total * 6) / 60));
+            return t("sidebar.statsSummary", { count: String(total), mins: String(mins) });
+          })()}
+        </div>
+
         <div class={`nav-row ${s.section() === "clipboard" ? "active" : ""}`}>
           <button type="button" class="nav-row-btn" onClick={() => s.setSection("clipboard")}>
             <SfIcon name="clipboard" size={14} />
@@ -491,6 +518,24 @@ export function Sidebar() {
           const cat = cm().cat;
           return (
             <div class="ctx-menu" style={{ left: `${cm().x}px`, top: `${cm().y}px` }}>
+              <button
+                type="button"
+                class="ctx-item"
+                data-testid="sidebar-ctx-add-subcat"
+                onClick={() => {
+                  setCatMenu(null);
+                  s.setCategoryModal({
+                    id: null,
+                    name: "",
+                    tone: cat.tone,
+                    locked: cat.locked,
+                    parentId: cat.id,
+                  });
+                }}
+              >
+                <SfIcon name="plus" size={13} />
+                <span>{t("sidebar.addSubcategory")}</span>
+              </button>
               <button
                 type="button"
                 class="ctx-item"

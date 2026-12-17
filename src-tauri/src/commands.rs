@@ -814,6 +814,78 @@ pub(crate) async fn repeat_last_paste_hotkey_async(app: AppHandle, force_plain_t
     }
 }
 
+pub(crate) async fn quick_slot_paste_hotkey_async(app: AppHandle, slot: usize) {
+    let Some(st) = app.try_state::<AppState>() else {
+        return;
+    };
+    let Some(storage) = st.storage_engine_handle() else {
+        return;
+    };
+    let Ok(notes) =
+        tauri::async_runtime::spawn_blocking(move || storage.list_notes(None, None, false)).await
+    else {
+        return;
+    };
+    let Ok(mut notes) = notes else {
+        return;
+    };
+    notes.retain(|n| !n.is_locked);
+    notes.sort_by(|a, b| {
+        b.is_pinned
+            .cmp(&a.is_pinned)
+            .then_with(|| b.use_count.cmp(&a.use_count))
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+    });
+    let app_cfg = st.system_runtime.appearance();
+    let explicit_id = app_cfg
+        .popup_quick_slot_note_ids
+        .get(slot)
+        .and_then(|x| x.as_deref());
+    let target = if let Some(eid) = explicit_id {
+        notes.iter().find(|n| n.id == eid).cloned().or_else(|| notes.get(slot).cloned())
+    } else {
+        notes.get(slot).cloned()
+    };
+    let Some(target) = target else {
+        return;
+    };
+    let Some(storage2) = st.storage_engine_handle() else {
+        return;
+    };
+    let note_id = target.id.clone();
+    let Ok(Ok(blocks)) =
+        tauri::async_runtime::spawn_blocking(move || storage2.read_note_blocks(&note_id)).await
+    else {
+        return;
+    };
+    let joined = blocks
+        .into_iter()
+        .filter(|b| !b.is_locked && !b.content.trim().is_empty())
+        .map(|b| b.content)
+        .collect::<Vec<_>>()
+        .join("\n");
+    if joined.is_empty() {
+        return;
+    }
+    let app_cfg2 = st.system_runtime.appearance();
+    let cmd_input = PasteCommandInput {
+        text: joined,
+        storage_item_id: None,
+        note_id: Some(target.id),
+        is_sensitive: false,
+        suffix: None,
+        plain_text_only: Some(app_cfg2.popup_always_plain_paste),
+        secret_wipe_override_secs: None,
+        template_inputs: None,
+        restore_clipboard_override: None,
+        force_clipboard_paste: None,
+        skip_template_resolution: None,
+        session_item_id: None,
+        use_live_clipboard: false,
+    };
+    let _ = execute_paste_cmd_inner(&app, st.inner(), cmd_input, false).await;
+}
+
 #[tauri::command]
 pub async fn clear_clipboard_now(state: State<'_, AppState>) -> PanomResult<bool> {
     let engine = state
@@ -1373,16 +1445,18 @@ pub async fn storage_create_folder(
     profile_id: Option<String>,
     color: Option<String>,
     icon: Option<String>,
+    parent_id: Option<String>,
 ) -> PanomResult<String> {
     let engine = state
         .storage_engine_handle()
         .ok_or_else(|| PanomError::Database("StorageEngine başlatılmadı".to_owned()))?;
     let id = tauri::async_runtime::spawn_blocking(move || {
-        let fid = engine.create_folder_with_meta(
+        let fid = engine.create_folder_with_parent(
             &name,
             is_locked,
             color.as_deref(),
             icon.as_deref(),
+            parent_id.as_deref(),
         )?;
         if profile_id.is_some() {
             engine.set_item_profile_id("folder", &fid, profile_id.as_deref())?;
@@ -5311,7 +5385,7 @@ pub async fn system_update_appearance(
     if !app.webview_windows().is_empty() {
         let _ = app.emit("panom://appearance-updated", &saved);
     }
-    crate::windows_mgr::resize_popup_for_preset(&app, &saved.popup_size);
+    crate::windows_mgr::resize_popup_for_appearance(&app, &saved);
     crate::tray_mgr::refresh_tray(app);
     Ok(saved)
 }
@@ -5327,11 +5401,154 @@ pub async fn resize_popup_window(
         .ok_or_else(|| PanomError::Database("StorageEngine başlatılmadı".to_owned()))?;
     let mut cfg = state.system_runtime.appearance();
     cfg.popup_size = size;
+    cfg.popup_custom_width = None;
+    cfg.popup_custom_height = None;
     let saved = tauri::async_runtime::spawn_blocking(move || engine.save_appearance_settings(cfg))
         .await
         .map_err(|e| PanomError::Database(e.to_string()))??;
     state.system_runtime.set_appearance(saved.clone());
-    crate::windows_mgr::resize_popup_for_preset(&app, &saved.popup_size);
+    crate::windows_mgr::resize_popup_for_appearance(&app, &saved);
+    if !app.webview_windows().is_empty() {
+        let _ = app.emit("panom://appearance-updated", &saved);
+    }
+    Ok(saved)
+}
+
+#[tauri::command]
+pub async fn preview_popup_custom_size(app: AppHandle, width: f64, height: f64) -> PanomResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::windows_mgr::resize_popup_custom(&app, width, height);
+    })
+    .await
+    .map_err(|e| PanomError::Window(e.to_string()))
+}
+
+#[tauri::command]
+pub async fn preview_popup_move(app: AppHandle, dx: i32, dy: i32) -> PanomResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::windows_mgr::move_popup_by_delta(&app, dx, dy);
+    })
+    .await
+    .map_err(|e| PanomError::Window(e.to_string()))
+}
+
+#[tauri::command]
+pub async fn save_popup_custom_size(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    width: f64,
+    height: f64,
+) -> PanomResult<crate::storage::profiles::SystemAppearanceConfig> {
+    let engine = state
+        .storage_engine_handle()
+        .ok_or_else(|| PanomError::Database("StorageEngine başlatılmadı".to_owned()))?;
+    let mut cfg = state.system_runtime.appearance();
+    cfg.popup_custom_width = Some(width);
+    cfg.popup_custom_height = Some(height);
+    let saved = tauri::async_runtime::spawn_blocking(move || engine.save_appearance_settings(cfg))
+        .await
+        .map_err(|e| PanomError::Database(e.to_string()))??;
+    state.system_runtime.set_appearance(saved.clone());
+    crate::windows_mgr::resize_popup_for_appearance(&app, &saved);
+    if !app.webview_windows().is_empty() {
+        let _ = app.emit("panom://appearance-updated", &saved);
+    }
+    Ok(saved)
+}
+
+#[tauri::command]
+pub async fn save_popup_pinned_position(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    pinned: bool,
+    x: Option<i32>,
+    y: Option<i32>,
+) -> PanomResult<crate::storage::profiles::SystemAppearanceConfig> {
+    let engine = state
+        .storage_engine_handle()
+        .ok_or_else(|| PanomError::Database("StorageEngine başlatılmadı".to_owned()))?;
+    let (resolved_x, resolved_y) = match (x, y) {
+        (Some(px), Some(py)) => (Some(px), Some(py)),
+        _ => {
+            if let Some(win) = app.get_webview_window(crate::windows_mgr::LABEL_POPUP) {
+                match win.outer_position() {
+                    Ok(pos) => (Some(pos.x), Some(pos.y)),
+                    Err(_) => (x, y),
+                }
+            } else {
+                (x, y)
+            }
+        }
+    };
+    let mut cfg = state.system_runtime.appearance();
+    cfg.popup_pinned_position = pinned;
+    if let (Some(px), Some(py)) = (resolved_x, resolved_y) {
+        cfg.popup_custom_x = Some(px);
+        cfg.popup_custom_y = Some(py);
+    }
+    let saved = tauri::async_runtime::spawn_blocking(move || engine.save_appearance_settings(cfg))
+        .await
+        .map_err(|e| PanomError::Database(e.to_string()))??;
+    state.system_runtime.set_appearance(saved.clone());
+    if !app.webview_windows().is_empty() {
+        let _ = app.emit("panom://appearance-updated", &saved);
+    }
+    Ok(saved)
+}
+
+#[tauri::command]
+pub async fn save_popup_paste_modes(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    always_plain: Option<bool>,
+    serial_paste: Option<bool>,
+) -> PanomResult<crate::storage::profiles::SystemAppearanceConfig> {
+    let engine = state
+        .storage_engine_handle()
+        .ok_or_else(|| PanomError::Database("StorageEngine başlatılmadı".to_owned()))?;
+    let mut cfg = state.system_runtime.appearance();
+    if let Some(p) = always_plain {
+        cfg.popup_always_plain_paste = p;
+    }
+    if let Some(s) = serial_paste {
+        cfg.popup_serial_paste = s;
+    }
+    let saved = tauri::async_runtime::spawn_blocking(move || engine.save_appearance_settings(cfg))
+        .await
+        .map_err(|e| PanomError::Database(e.to_string()))??;
+    state.system_runtime.set_appearance(saved.clone());
+    if !app.webview_windows().is_empty() {
+        let _ = app.emit("panom://appearance-updated", &saved);
+    }
+    Ok(saved)
+}
+
+#[tauri::command]
+pub async fn save_popup_quick_slot_note(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    slot: usize,
+    note_id: Option<String>,
+) -> PanomResult<crate::storage::profiles::SystemAppearanceConfig> {
+    if slot >= 3 {
+        return Err(PanomError::Config("Geçersiz hızlı tuş slotu (0..2)".to_owned()));
+    }
+    let engine = state
+        .storage_engine_handle()
+        .ok_or_else(|| PanomError::Database("StorageEngine başlatılmadı".to_owned()))?;
+    let mut cfg = state.system_runtime.appearance();
+    if let Some(ref nid) = note_id {
+        for s in &mut cfg.popup_quick_slot_note_ids {
+            if s.as_deref() == Some(nid.as_str()) {
+                *s = None;
+            }
+        }
+    }
+    cfg.popup_quick_slot_note_ids[slot] = note_id;
+    let saved = tauri::async_runtime::spawn_blocking(move || engine.save_appearance_settings(cfg))
+        .await
+        .map_err(|e| PanomError::Database(e.to_string()))??;
+    state.system_runtime.set_appearance(saved.clone());
     if !app.webview_windows().is_empty() {
         let _ = app.emit("panom://appearance-updated", &saved);
     }

@@ -52,6 +52,89 @@ pub fn popup_dimensions_for_size(size: &str) -> (f64, f64) {
     }
 }
 
+/// Resolves popup `(logical_width, logical_height)`, honoring persisted custom dimensions if set.
+#[must_use]
+pub fn resolve_popup_dimensions(
+    size: &str,
+    custom_w: Option<f64>,
+    custom_h: Option<f64>,
+) -> (f64, f64) {
+    let (base_w, base_h) = popup_dimensions_for_size(size);
+    let w = custom_w
+        .filter(|v| v.is_finite())
+        .map_or(base_w, |v| v.clamp(300.0, 760.0));
+    let h = custom_h
+        .filter(|v| v.is_finite())
+        .map_or(base_h, |v| v.clamp(320.0, 860.0));
+    (w, h)
+}
+
+#[must_use]
+#[allow(clippy::cast_possible_truncation)]
+fn resolve_clamped_popup_size(
+    work_rect: ScreenRect,
+    scale_factor: f64,
+    desired_logical_w: f64,
+    desired_logical_h: f64,
+    min_logical: (f64, f64),
+) -> (f64, f64, i32, i32, f64) {
+    let scale = scale_factor.clamp(1.0, 4.0);
+    let work_w = f64::from((work_rect.right - work_rect.left).max(320));
+    let work_h = f64::from((work_rect.bottom - work_rect.top).max(240));
+
+    let max_cap_w = if desired_logical_w > 420.0 {
+        desired_logical_w.min(760.0)
+    } else {
+        420.0
+    };
+    let max_cap_h = if desired_logical_h > 520.0 {
+        desired_logical_h.min(860.0)
+    } else {
+        520.0
+    };
+    let max_log_w = ((work_w / scale) * 0.90).clamp(min_logical.0, max_cap_w);
+    let max_log_h = ((work_h / scale) * 0.88).clamp(min_logical.1, max_cap_h);
+    let log_w = desired_logical_w.clamp(min_logical.0, max_log_w);
+    let log_h = desired_logical_h.clamp(min_logical.1, max_log_h);
+
+    let phys_w = (log_w * scale).round() as i32;
+    let phys_h = (log_h * scale).round() as i32;
+    (log_w, log_h, phys_w, phys_h, scale)
+}
+
+#[must_use]
+#[allow(clippy::cast_possible_truncation)]
+pub fn compute_pinned_popup_rect(
+    pinned_x: i32,
+    pinned_y: i32,
+    work_rect: ScreenRect,
+    scale_factor: f64,
+    desired_logical_w: f64,
+    desired_logical_h: f64,
+) -> PopupPlacement {
+    let (log_w, log_h, phys_w, phys_h, scale) = resolve_clamped_popup_size(
+        work_rect,
+        scale_factor,
+        desired_logical_w,
+        desired_logical_h,
+        (300.0, 320.0),
+    );
+    let pad = (8.0 * scale).round() as i32;
+    let max_x = (work_rect.right - phys_w - pad).max(work_rect.left + pad);
+    let max_y = (work_rect.bottom - phys_h - pad).max(work_rect.top + pad);
+    PopupPlacement {
+        x: pinned_x.clamp(work_rect.left + pad, max_x),
+        y: pinned_y.clamp(work_rect.top + pad, max_y),
+        width: phys_w,
+        height: phys_h,
+        logical_width: log_w,
+        logical_height: log_h,
+        monitor_scale: scale,
+        flipped_x: false,
+        flipped_y: false,
+    }
+}
+
 #[must_use]
 #[allow(clippy::cast_possible_truncation)]
 pub fn compute_popup_rect_with_bounds(
@@ -62,27 +145,13 @@ pub fn compute_popup_rect_with_bounds(
     desired_logical_h: f64,
     min_logical: (f64, f64),
 ) -> PopupPlacement {
-    let scale = scale_factor.clamp(1.0, 4.0);
-    let work_w = f64::from((work_rect.right - work_rect.left).max(320));
-    let work_h = f64::from((work_rect.bottom - work_rect.top).max(240));
-
-    let max_cap_w = if desired_logical_w > 420.0 {
-        desired_logical_w.min(540.0)
-    } else {
-        420.0
-    };
-    let max_cap_h = if desired_logical_h > 520.0 {
-        desired_logical_h.min(680.0)
-    } else {
-        520.0
-    };
-    let max_log_w = ((work_w / scale) * 0.88).clamp(min_logical.0, max_cap_w);
-    let max_log_h = ((work_h / scale) * 0.78).clamp(min_logical.1, max_cap_h);
-    let log_w = desired_logical_w.clamp(min_logical.0, max_log_w);
-    let log_h = desired_logical_h.clamp(min_logical.1, max_log_h);
-
-    let phys_w = (log_w * scale).round() as i32;
-    let phys_h = (log_h * scale).round() as i32;
+    let (log_w, log_h, phys_w, phys_h, scale) = resolve_clamped_popup_size(
+        work_rect,
+        scale_factor,
+        desired_logical_w,
+        desired_logical_h,
+        min_logical,
+    );
     let pad = (8.0 * scale).round() as i32;
     let gap = (8.0 * scale).round() as i32;
 
@@ -148,6 +217,8 @@ pub enum PopupKeyAction {
     TogglePrivacyBlur,
     ArrowUp,
     ArrowDown,
+    ResizeShorter,
+    ResizeTaller,
     PrevCategory,
     NextCategory,
     SwitchTab,
@@ -299,6 +370,12 @@ pub fn classify_popup_key_with_mods(
         }
         if !search_focus_active && !shift_held && vk == 0x43 {
             return Some(PopupKeyAction::CopySelected);
+        }
+        if !search_focus_active && !shift_held && vk == 0x26 {
+            return Some(PopupKeyAction::ResizeShorter);
+        }
+        if !search_focus_active && !shift_held && vk == 0x28 {
+            return Some(PopupKeyAction::ResizeTaller);
         }
         return None;
     }
@@ -862,12 +939,18 @@ mod win32_impl {
         guard: &PopupRuntimeGuard,
         desired_w: f64,
         desired_h: f64,
+        pinned_pos: Option<(i32, i32)>,
     ) -> PopupPlacement {
-        let anchor_rect = anchor.caret_rect.or(anchor.element_rect);
-        let probe_x = anchor_rect.map_or(anchor.cursor_x, |r| i32::midpoint(r.left, r.right));
-        let probe_y = anchor_rect.map_or(anchor.cursor_y, |r| i32::midpoint(r.top, r.bottom));
-        let (work, scale) = resolve_monitor_work_and_scale(probe_x, probe_y);
-        let placement = compute_popup_rect(anchor, work, scale, desired_w, desired_h);
+        let placement = if let Some((px, py)) = pinned_pos {
+            let (work, scale) = resolve_monitor_work_and_scale(px + 20, py + 20);
+            super::compute_pinned_popup_rect(px, py, work, scale, desired_w, desired_h)
+        } else {
+            let anchor_rect = anchor.caret_rect.or(anchor.element_rect);
+            let probe_x = anchor_rect.map_or(anchor.cursor_x, |r| i32::midpoint(r.left, r.right));
+            let probe_y = anchor_rect.map_or(anchor.cursor_y, |r| i32::midpoint(r.top, r.bottom));
+            let (work, scale) = resolve_monitor_work_and_scale(probe_x, probe_y);
+            compute_popup_rect(anchor, work, scale, desired_w, desired_h)
+        };
 
         guard.target_hwnd.store(target_hwnd, Ordering::Release);
         guard.search_focus_active.store(false, Ordering::Release);
@@ -935,8 +1018,8 @@ mod win32_impl {
         let s = scale.clamp(1.0, 4.0);
         let work_w = f64::from((work.right - work.left).max(320));
         let work_h = f64::from((work.bottom - work.top).max(240));
-        let max_log_w = ((work_w / s) * 0.88).clamp(280.0, desired_w.clamp(420.0, 540.0));
-        let max_log_h = ((work_h / s) * 0.78).clamp(320.0, desired_h.clamp(520.0, 680.0));
+        let max_log_w = ((work_w / s) * 0.90).clamp(280.0, desired_w.clamp(420.0, 760.0));
+        let max_log_h = ((work_h / s) * 0.88).clamp(320.0, desired_h.clamp(520.0, 860.0));
         let phys_w = (desired_w.clamp(280.0, max_log_w) * s).round() as i32;
         let phys_h = (desired_h.clamp(320.0, max_log_h) * s).round() as i32;
         let pad = (8.0 * s).round() as i32;
@@ -971,6 +1054,64 @@ mod win32_impl {
                 phys_w,
                 phys_h,
                 SWP_NOACTIVATE | SWP_NOZORDER,
+            );
+        }
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn move_popup_noactivate_delta(
+        hwnd: isize,
+        dx_phys: i32,
+        dy_phys: i32,
+        guard: &PopupRuntimeGuard,
+    ) {
+        if hwnd == 0 || (dx_phys == 0 && dy_phys == 0) {
+            return;
+        }
+        let h = hwnd as HWND;
+        let mut rect = RECT::default();
+        #[allow(unsafe_code)]
+        let got_rect = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(h, &raw mut rect) != 0 };
+        let cur = if got_rect && rect.right > rect.left && rect.bottom > rect.top {
+            ScreenRect {
+                left: rect.left,
+                top: rect.top,
+                right: rect.right,
+                bottom: rect.bottom,
+            }
+        } else if let Ok(r) = guard.popup_rect.lock() {
+            *r
+        } else {
+            return;
+        };
+        let w = (cur.right - cur.left).max(280);
+        let h_px = (cur.bottom - cur.top).max(300);
+        let raw_x = cur.left + dx_phys;
+        let raw_y = cur.top + dy_phys;
+        let (work, scale) = resolve_monitor_work_and_scale(raw_x + w / 2, raw_y + 20);
+        let pad = (8.0 * scale).round() as i32;
+        let max_x = (work.right - w - pad).max(work.left + pad);
+        let max_y = (work.bottom - h_px - pad).max(work.top + pad);
+        let x = raw_x.clamp(work.left + pad, max_x);
+        let y = raw_y.clamp(work.top + pad, max_y);
+        if let Ok(mut r) = guard.popup_rect.lock() {
+            *r = ScreenRect {
+                left: x,
+                top: y,
+                right: x + w,
+                bottom: y + h_px,
+            };
+        }
+        #[allow(unsafe_code)]
+        unsafe {
+            let _ = SetWindowPos(
+                h,
+                HWND_TOPMOST,
+                x,
+                y,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
             );
         }
     }
@@ -1532,25 +1673,33 @@ mod win32_impl {
         _guard: &PopupRuntimeGuard,
         desired_w: f64,
         desired_h: f64,
+        pinned_pos: Option<(i32, i32)>,
     ) -> PopupPlacement {
-        compute_popup_rect(
-            anchor,
-            ScreenRect {
-                left: 0,
-                top: 0,
-                right: 1920,
-                bottom: 1040,
-            },
-            1.0,
-            desired_w,
-            desired_h,
-        )
+        let work = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        };
+        if let Some((px, py)) = pinned_pos {
+            compute_pinned_popup_rect(px, py, work, 1.0, desired_w, desired_h)
+        } else {
+            compute_popup_rect(anchor, work, 1.0, desired_w, desired_h)
+        }
     }
 
     pub const fn resize_popup_noactivate(
         _hwnd: isize,
         _desired_w: f64,
         _desired_h: f64,
+        _guard: &PopupRuntimeGuard,
+    ) {
+    }
+
+    pub const fn move_popup_noactivate_delta(
+        _hwnd: isize,
+        _dx_phys: i32,
+        _dy_phys: i32,
         _guard: &PopupRuntimeGuard,
     ) {
     }
@@ -1596,7 +1745,7 @@ pub use win32_impl::{
     is_hwnd_foreground_or_child, is_hwnd_visible_and_unminimized,
     position_and_show_hud_noactivate, position_and_show_noactivate_sized,
     position_and_show_picker_noactivate, resize_hud_noactivate, resize_picker_noactivate,
-    resize_popup_noactivate, set_ghost_peek_mode, set_search_focus_mode,
+    resize_popup_noactivate, move_popup_noactivate_delta, set_ghost_peek_mode, set_search_focus_mode,
 };
 #[cfg(test)]
 pub use win32_impl::compute_hud_bounds_for_height;
@@ -2025,5 +2174,57 @@ mod tests {
 
         guard.mark_hidden();
         assert!(!guard.sticky_open.load(std::sync::atomic::Ordering::Acquire));
+    }
+
+    #[test]
+    fn resolve_popup_dimensions_honors_custom_bounds_and_falls_back_to_presets() {
+        assert_eq!(super::resolve_popup_dimensions("sm", None, None), (340.0, 410.0));
+        assert_eq!(super::resolve_popup_dimensions("md", None, None), (384.0, 490.0));
+        assert_eq!(super::resolve_popup_dimensions("lg", None, None), (480.0, 600.0));
+        assert_eq!(
+            super::resolve_popup_dimensions("md", Some(455.0), Some(670.0)),
+            (455.0, 670.0)
+        );
+        // Clamps out-of-range and ignores NaN
+        assert_eq!(
+            super::resolve_popup_dimensions("md", Some(120.0), Some(1500.0)),
+            (300.0, 860.0)
+        );
+        assert_eq!(
+            super::resolve_popup_dimensions("sm", Some(f64::NAN), None),
+            (340.0, 410.0)
+        );
+    }
+
+    #[test]
+    fn classify_popup_key_supports_ctrl_arrow_resize() {
+        assert_eq!(
+            super::classify_popup_key_with_mods(0x26, false, true, false, false, false),
+            Some(super::PopupKeyAction::ResizeShorter)
+        );
+        assert_eq!(
+            super::classify_popup_key_with_mods(0x28, false, true, false, false, false),
+            Some(super::PopupKeyAction::ResizeTaller)
+        );
+        // Does not intercept when search box is focused
+        assert_eq!(
+            super::classify_popup_key_with_mods(0x28, false, true, false, false, true),
+            None
+        );
+    }
+
+    #[test]
+    fn compute_pinned_popup_rect_clamps_to_work_area() {
+        let work = super::ScreenRect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        };
+        let in_bounds = super::compute_pinned_popup_rect(250, 140, work, 1.0, 384.0, 490.0);
+        assert_eq!((in_bounds.x, in_bounds.y), (250, 140));
+        let off_screen = super::compute_pinned_popup_rect(1890, 990, work, 1.0, 384.0, 490.0);
+        assert!(off_screen.x + off_screen.width <= work.right - 8);
+        assert!(off_screen.y + off_screen.height <= work.bottom - 8);
     }
 }

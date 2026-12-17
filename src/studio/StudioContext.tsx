@@ -121,6 +121,7 @@ import {
   loadCategoryVisualMeta,
   saveCategoryVisualMeta,
 } from "../lib/panomEngines";
+import { getFolderDescendantIds } from "../lib/smartTextHelpers";
 import {
   clearRememberedTemplatePrompts,
   type PendingTemplatePromptRequest,
@@ -224,6 +225,7 @@ export interface StudioContextValue {
     name: string;
     tone: ToneKind;
     locked: boolean;
+    parentId?: string | null;
   }) => Promise<void>;
   reorderCategories: (orderedIds: string[]) => Promise<void>;
   toggleCategoryLock: (cat: UiCategory) => Promise<void>;
@@ -295,12 +297,14 @@ export interface StudioContextValue {
     name: string;
     tone: ToneKind;
     locked: boolean;
+    parentId?: string | null;
   } | null>;
   setCategoryModal: Setter<{
     id: string | null;
     name: string;
     tone: ToneKind;
     locked: boolean;
+    parentId?: string | null;
   } | null>;
 
   vaultModalOpen: Accessor<boolean>;
@@ -450,6 +454,7 @@ export function StudioProvider(props: { children: JSX.Element }) {
     name: string;
     tone: ToneKind;
     locked: boolean;
+    parentId?: string | null;
   } | null>(null);
   const [vaultModalOpen, setVaultModalOpen] = createSignal(false);
   const [pendingTemplatePrompt, setPendingTemplatePrompt] =
@@ -1016,10 +1021,11 @@ export function StudioProvider(props: { children: JSX.Element }) {
     const q = search().trim().toLowerCase();
     const cat = activeCatId();
     const flt = noteFilter();
+    const allowedCats = cat !== "all" ? getFolderDescendantIds(categories(), cat) : null;
 
     return notes()
       .filter((n) => {
-        if (cat !== "all" && n.categoryId !== cat) return false;
+        if (allowedCats && !allowedCats.has(n.categoryId)) return false;
         if (flt === "pinned" && !n.isPinned) return false;
         if (flt === "todo" && !n.blocks.some((b) => b.type === "todo")) return false;
         if (
@@ -1721,6 +1727,7 @@ export function StudioProvider(props: { children: JSX.Element }) {
     name: string;
     tone: ToneKind;
     locked: boolean;
+    parentId?: string | null;
   }) => {
     const name = input.name.trim();
     if (!name) return;
@@ -1745,7 +1752,14 @@ export function StudioProvider(props: { children: JSX.Element }) {
       let newId = `cat-${Date.now()}`;
       try {
         if (inTauri) {
-          newId = await storageCreateFolder(name, input.locked, null, input.tone);
+          newId = await storageCreateFolder(
+            name,
+            input.locked,
+            null,
+            input.tone,
+            null,
+            input.parentId ?? null,
+          );
         }
       } catch (e) {
         toast(formatIpcError(e));
@@ -1754,7 +1768,13 @@ export function StudioProvider(props: { children: JSX.Element }) {
       saveCategoryVisualMeta(newId, { iconName: "folder", tone: input.tone });
       setCategories((prev) => [
         ...prev,
-        { id: newId, name, tone: input.tone, locked: input.locked },
+        {
+          id: newId,
+          name,
+          tone: input.tone,
+          locked: input.locked,
+          parentId: input.parentId ?? null,
+        },
       ]);
       setActiveCatId(newId);
       setSection("notes");
@@ -2760,6 +2780,7 @@ export function StudioProvider(props: { children: JSX.Element }) {
                 ? "red"
                 : CATEGORY_TONE_POOL[idx % CATEGORY_TONE_POOL.length])) as ToneKind,
             locked: f.isLocked,
+            parentId: f.parentId ?? null,
           };
         }),
       );

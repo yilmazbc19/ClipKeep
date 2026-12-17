@@ -9,6 +9,7 @@ import {
   type OcrTelemetrySnapshot,
   openWindowsLanguageSettings,
   type PasteRuleMethod,
+  type PopupSizePreset,
   type RecentAppEntry,
   rulesListClipboardRules,
   rulesSaveClipboardRules,
@@ -60,6 +61,8 @@ export function ShortcutsAdvancedSettings() {
   const [ruleBlock, setRuleBlock] = createSignal(false);
   const [ruleMethod, setRuleMethod] = createSignal<PasteRuleMethod>("auto");
   const [ruleProfileId, setRuleProfileId] = createSignal("");
+  const [ruleForcePlain, setRuleForcePlain] = createSignal(false);
+  const [rulePopupSize, setRulePopupSize] = createSignal<"" | PopupSizePreset>("");
   const [ruleNote, setRuleNote] = createSignal("");
 
   const [cbRules, setCbRules] = createSignal<ClipboardRule[]>([]);
@@ -155,6 +158,8 @@ export function ShortcutsAdvancedSettings() {
       pasteMethod: override?.pasteMethod ?? ruleMethod(),
       autoProfileId:
         override?.autoProfileId !== undefined ? override.autoProfileId : ruleProfileId() || null,
+      forcePlainPaste: override?.forcePlainPaste ?? ruleForcePlain(),
+      popupSize: override?.popupSize !== undefined ? override.popupSize : rulePopupSize() || null,
       note: override?.note ?? ruleNote().trim(),
       updatedAt: Date.now(),
     };
@@ -430,6 +435,31 @@ export function ShortcutsAdvancedSettings() {
               </button>
             </div>
 
+            <div style={{ display: "grid", "grid-template-columns": "1fr 1fr", gap: "6px" }}>
+              <button
+                type="button"
+                class="btn sm"
+                data-testid="settings-rule-force-plain"
+                aria-pressed={ruleForcePlain()}
+                onClick={() => setRuleForcePlain((v) => !v)}
+              >
+                {t("settings.ruleForcePlain")}:{" "}
+                {ruleForcePlain() ? t("common.on") : t("common.off")}
+              </button>
+              <select
+                class="select"
+                data-testid="settings-rule-popup-size"
+                aria-label={t("settings.rulePopupSize")}
+                value={rulePopupSize()}
+                onChange={(e) => setRulePopupSize(e.currentTarget.value as "" | PopupSizePreset)}
+              >
+                <option value="">{t("settings.rulePopupSize")}: -</option>
+                <option value="sm">S</option>
+                <option value="md">M</option>
+                <option value="lg">L</option>
+              </select>
+            </div>
+
             <div>
               <button
                 type="button"
@@ -451,6 +481,8 @@ export function ShortcutsAdvancedSettings() {
                     {r.pasteMethod}
                     {r.blockTrigger ? ` · ${t("settings.ruleBlockLabel")}` : ""}
                     {r.autoProfileId ? ` · ${r.autoProfileId}` : ""}
+                    {r.forcePlainPaste ? ` · ${t("settings.ruleForcePlain")}` : ""}
+                    {r.popupSize ? ` · ${r.popupSize.toUpperCase()}` : ""}
                     {r.note ? ` · ${r.note}` : ""}
                   </div>
                 </div>
@@ -463,6 +495,8 @@ export function ShortcutsAdvancedSettings() {
                       setRuleMethod(r.pasteMethod);
                       setRuleBlock(r.blockTrigger);
                       setRuleProfileId(r.autoProfileId ?? "");
+                      setRuleForcePlain(Boolean(r.forcePlainPaste));
+                      setRulePopupSize((r.popupSize as "" | PopupSizePreset | null) ?? "");
                       setRuleNote(r.note);
                     }}
                   >

@@ -272,6 +272,7 @@ pub struct FolderRecord {
     pub name: String,
     pub sort_order: i64,
     pub is_locked: bool,
+    pub parent_id: Option<String>,
     pub profile_id: Option<String>,
     pub color: Option<String>,
     pub icon: Option<String>,
@@ -562,6 +563,32 @@ impl StorageEngine {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         quota::count_unpinned_retention_candidates(&guard.conn, days, now_epoch_ms())
+    }
+
+    pub fn peek_template_counter(&self) -> PanomResult<u64> {
+        let guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cur = get_setting(&guard.conn, "template_counter_v1")?
+            .and_then(|b| String::from_utf8(b).ok())
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        Ok(cur.saturating_add(1))
+    }
+
+    pub fn next_template_counter(&self) -> PanomResult<u64> {
+        let guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cur = get_setting(&guard.conn, "template_counter_v1")?
+            .and_then(|b| String::from_utf8(b).ok())
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        let next = cur.saturating_add(1);
+        put_setting(&guard.conn, "template_counter_v1", next.to_string().as_bytes())?;
+        Ok(next)
     }
 
     pub fn update_config(&self, cfg: StorageConfig) -> PanomResult<StorageDiagnosticsSnapshot> {

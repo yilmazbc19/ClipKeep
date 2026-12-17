@@ -45,6 +45,17 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
   let pastedTexts: string[] = [];
   let pastedSuffixes: string[] = [];
   let trashedNoteIds: string[] = [];
+  let savedCustomSizes: Array<{ width: number; height: number }> = [];
+  let resizedPresets: string[] = [];
+  let pinnedPosCalls: Array<{ pinned: boolean }> = [];
+  let updatedFontScales: string[] = [];
+  let pasteModeCalls: Array<{ alwaysPlain: boolean | null; serialPaste: boolean | null }> = [];
+  let mockAlwaysPlain = false;
+  let mockSerialPaste = false;
+  let appendedBlocks: Array<{ noteId: string; content: string }> = [];
+  let pastedPlainFlags: boolean[] = [];
+  let quickSlotCalls: Array<{ slot: number; noteId: string | null }> = [];
+  let moveCalls: Array<{ dx: number; dy: number }> = [];
   let copiedTexts: string[] = [];
   let deletedBatchIds: string[] = [];
   let upsertedSnippets: Array<{ trigger: string; body: string }> = [];
@@ -60,6 +71,17 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
     pastedTexts = [];
     pastedSuffixes = [];
     trashedNoteIds = [];
+    savedCustomSizes = [];
+    resizedPresets = [];
+    pinnedPosCalls = [];
+    updatedFontScales = [];
+    pasteModeCalls = [];
+    mockAlwaysPlain = false;
+    mockSerialPaste = false;
+    appendedBlocks = [];
+    pastedPlainFlags = [];
+    quickSlotCalls = [];
+    moveCalls = [];
     copiedTexts = [];
     deletedBatchIds = [];
     upsertedSnippets = [];
@@ -71,8 +93,24 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
     document.body.appendChild(host);
 
     const folders = [
-      { id: "work", name: "İş", isLocked: false, sortOrder: 0, color: "blue" },
-      { id: "dev", name: "Kod", isLocked: false, sortOrder: 1, color: "green" },
+      { id: "work", name: "İş", isLocked: false, sortOrder: 0, color: "blue", parentId: null },
+      {
+        id: "sub-cust",
+        name: "Müşteriler",
+        isLocked: false,
+        sortOrder: 1,
+        color: "blue",
+        parentId: "work",
+      },
+      {
+        id: "sub-vip",
+        name: "VIP",
+        isLocked: false,
+        sortOrder: 2,
+        color: "blue",
+        parentId: "sub-cust",
+      },
+      { id: "dev", name: "Kod", isLocked: false, sortOrder: 3, color: "green", parentId: null },
     ];
     const notes = [
       {
@@ -251,7 +289,10 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
           return null;
         }
         if (cmd === "paste_item") {
-          const inp = (args.input as { text?: string; suffix?: string } | undefined) ?? args;
+          const inp =
+            (args.input as
+              | { text?: string; suffix?: string; plainTextOnly?: boolean }
+              | undefined) ?? args;
           if (
             String(inp.text ?? "").includes("{{girdi:") &&
             !args.templateInputs &&
@@ -261,11 +302,77 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
           }
           pastedTexts.push(String(inp.text ?? ""));
           pastedSuffixes.push(String(inp.suffix ?? "none"));
+          pastedPlainFlags.push(Boolean(inp.plainTextOnly));
           return { success: true, message: "ok", uipiManualCopy: false };
         }
         if (cmd === "notes_trash") {
           trashedNoteIds.push(String(args.id ?? ""));
           return null;
+        }
+        if (cmd === "preview_popup_custom_size") return null;
+        if (cmd === "preview_popup_move") {
+          moveCalls.push({ dx: Number(args.dx ?? 0), dy: Number(args.dy ?? 0) });
+          return null;
+        }
+        if (cmd === "resize_popup_window") {
+          resizedPresets.push(String(args.size ?? "md"));
+          return {
+            theme: "dark",
+            backdrop: "mica",
+            opacity: 92,
+            autostartMinimized: true,
+            trayDoubleClick: "popup",
+            autoProfileSwitch: true,
+            popupSize: String(args.size ?? "md"),
+            popupCustomWidth: null,
+            popupCustomHeight: null,
+          };
+        }
+        if (cmd === "save_popup_pinned_position") {
+          const pinned = Boolean(args.pinned);
+          pinnedPosCalls.push({ pinned });
+          return {
+            theme: "dark",
+            backdrop: "mica",
+            opacity: 92,
+            autostartMinimized: true,
+            trayDoubleClick: "popup",
+            autoProfileSwitch: true,
+            popupSize: "md",
+            popupPinnedPosition: pinned,
+            popupCustomX: 120,
+            popupCustomY: 80,
+          };
+        }
+        if (cmd === "system_update_appearance") {
+          const cfg = (args.cfg as { fontScale?: string } | undefined) ?? {};
+          if (cfg.fontScale) updatedFontScales.push(cfg.fontScale);
+          return {
+            theme: "dark",
+            backdrop: "mica",
+            opacity: 92,
+            autostartMinimized: true,
+            trayDoubleClick: "popup",
+            autoProfileSwitch: true,
+            popupSize: "md",
+            fontScale: cfg.fontScale ?? "md",
+          };
+        }
+        if (cmd === "save_popup_custom_size") {
+          const w = Number(args.width ?? 384);
+          const h = Number(args.height ?? 490);
+          savedCustomSizes.push({ width: w, height: h });
+          return {
+            theme: "dark",
+            backdrop: "mica",
+            opacity: 0.92,
+            autostartMinimized: true,
+            trayDoubleClick: "popup",
+            autoProfileSwitch: true,
+            popupSize: "md",
+            popupCustomWidth: w,
+            popupCustomHeight: h,
+          };
         }
         if (cmd === "copy_sensitive_text_to_clipboard") {
           copiedTexts.push(String(args.text ?? ""));
@@ -292,7 +399,47 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
           upsertedSnippets.push({ trigger: inp.trigger ?? "", body: inp.expansion ?? "" });
           return "s-new";
         }
-        if (cmd === "notes_upsert" || cmd === "storage_create_note_block") return "n-upserted";
+        if (cmd === "save_popup_paste_modes") {
+          const ap = args.alwaysPlain === null ? null : Boolean(args.alwaysPlain);
+          const sp = args.serialPaste === null ? null : Boolean(args.serialPaste);
+          if (ap !== null) mockAlwaysPlain = ap;
+          if (sp !== null) mockSerialPaste = sp;
+          pasteModeCalls.push({ alwaysPlain: ap, serialPaste: sp });
+          return {
+            theme: "dark",
+            backdrop: "mica",
+            opacity: 92,
+            autostartMinimized: true,
+            trayDoubleClick: "popup",
+            autoProfileSwitch: true,
+            popupSize: "md",
+            popupAlwaysPlainPaste: mockAlwaysPlain,
+            popupSerialPaste: mockSerialPaste,
+          };
+        }
+        if (cmd === "save_popup_quick_slot_note") {
+          const slot = Number(args.slot ?? 0);
+          const noteId = args.noteId ? String(args.noteId) : null;
+          quickSlotCalls.push({ slot, noteId });
+          return {
+            theme: "dark",
+            backdrop: "mica",
+            opacity: 92,
+            autostartMinimized: true,
+            trayDoubleClick: "popup",
+            autoProfileSwitch: true,
+            popupSize: "md",
+            popupQuickSlotNoteIds: [slot === 0 ? noteId : null, null, null],
+          };
+        }
+        if (cmd === "notes_upsert") return "n-upserted";
+        if (cmd === "storage_create_note_block") {
+          appendedBlocks.push({
+            noteId: String(args.noteId ?? ""),
+            content: String(args.content ?? ""),
+          });
+          return "b-appended";
+        }
         if (cmd === "hide_popup" || cmd === "sticky_session_start") return null;
         return null;
       }),
@@ -524,5 +671,201 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
     (host.querySelector('[data-testid="popup-ctx-note-burn"]') as HTMLButtonElement)?.click();
     await flushUi(30);
     expect(trashedNoteIds).toContain("n-work-1");
+
+    // 23. Bottom resize grip drag shows live size HUD and persists custom dimensions
+    const grip = host.querySelector('[data-testid="popup-resize-bottom"]') as HTMLDivElement;
+    expect(grip).not.toBeNull();
+    const downEv = new MouseEvent("pointerdown", { bubbles: true });
+    Object.defineProperty(downEv, "screenX", { value: 100 });
+    Object.defineProperty(downEv, "screenY", { value: 200 });
+    grip.dispatchEvent(downEv);
+    const moveEv = new MouseEvent("pointermove", { bubbles: true });
+    Object.defineProperty(moveEv, "screenX", { value: 100 });
+    Object.defineProperty(moveEv, "screenY", { value: 280 });
+    window.dispatchEvent(moveEv);
+    await flushUi(15);
+    expect(host.querySelector('[data-testid="popup-resize-hud"]')?.textContent).toContain("×");
+    window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+    await flushUi(30);
+    expect(host.querySelector('[data-testid="popup-resize-hud"]')).toBeNull();
+    expect(savedCustomSizes.length).toBe(1);
+    expect(savedCustomSizes[0].height).toBeGreaterThan(400);
+
+    // 24. Double-clicking resize grip resets to "md" preset
+    grip.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await flushUi(25);
+    expect(resizedPresets).toContain("md");
+
+    // 25. Ctrl+ArrowDown adjusts height with live HUD and persists
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", ctrlKey: true, bubbles: true }),
+    );
+    await flushUi(25);
+    expect(host.querySelector('[data-testid="popup-resize-hud"]')?.textContent).toContain("×");
+    await flushUi(260);
+    expect(savedCustomSizes.length).toBeGreaterThanOrEqual(2);
+
+    // 26. Pin window position button toggles state and persists
+    const pinPosBtn = host.querySelector('[data-testid="popup-pin-pos-btn"]') as HTMLButtonElement;
+    expect(pinPosBtn).not.toBeNull();
+    pinPosBtn.click();
+    await flushUi(25);
+    expect(pinnedPosCalls).toEqual([{ pinned: true }]);
+    expect(pinPosBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // 27. Ctrl+Wheel cycles font scale
+    const popupBox = host.querySelector(".mini-popup") as HTMLDivElement;
+    popupBox.dispatchEvent(
+      new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    await flushUi(25);
+    expect(updatedFontScales).toContain("lg");
+
+    // 28. Hovering multi-line note opens hover preview balloon
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await flushUi(25);
+    const devCard = host.querySelector('[data-note-id="n-dev-1"]') as HTMLElement;
+    expect(devCard).not.toBeNull();
+    devCard.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    await flushUi(460);
+    expect(host.querySelector('[data-testid="popup-hover-preview"]')?.textContent).toContain(
+      "git status",
+    );
+    devCard.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
+    await flushUi(15);
+    expect(host.querySelector('[data-testid="popup-hover-preview"]')).toBeNull();
+
+    // 29. Always Plain Paste & Serial Paste toggles persist and affect paste behavior
+    const plainBtn = host.querySelector(
+      '[data-testid="popup-plain-paste-btn"]',
+    ) as HTMLButtonElement;
+    const serialBtn = host.querySelector(
+      '[data-testid="popup-serial-paste-btn"]',
+    ) as HTMLButtonElement;
+    expect(plainBtn).not.toBeNull();
+    expect(serialBtn).not.toBeNull();
+    plainBtn.click();
+    await flushUi(20);
+    serialBtn.click();
+    await flushUi(20);
+    expect(pasteModeCalls.length).toBe(2);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    await flushUi(25);
+    const prevPlainLen = pastedPlainFlags.length;
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flushUi(25);
+    expect(pastedPlainFlags.slice(prevPlainLen)).toContain(true);
+
+    // 30. Clip context menu -> Append to Existing Note
+    (host.querySelector('[data-testid="popup-pano-btn"]') as HTMLButtonElement)?.click();
+    await flushUi(25);
+    const clipMain = host.querySelector(".p-item .p-item-main") as HTMLButtonElement;
+    clipMain?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 40 }),
+    );
+    await flushUi(20);
+    (
+      host.querySelector('[data-testid="popup-ctx-clip-append-note"]') as HTMLButtonElement
+    )?.click();
+    await flushUi(25);
+    const modal = host.querySelector('[data-testid="popup-append-note-modal"]');
+    expect(modal).not.toBeNull();
+    (
+      host.querySelector('[data-testid="popup-append-target-n-work-2"]') as HTMLButtonElement
+    )?.click();
+    await flushUi(30);
+    expect(appendedBlocks.some((b) => b.noteId === "n-work-2")).toBe(true);
+
+    // 31. Mode status bar is visible when Always Plain / Serial Paste are ON
+    const statusBar = host.querySelector('[data-testid="popup-mode-status-bar"]');
+    expect(statusBar?.textContent).toContain("Düz Metin");
+    expect(statusBar?.textContent).toContain("Seri Mod");
+
+    // 32. Calculator pill evaluates search math expression and pastes result
+    searchEl.value = "1450*1.2";
+    searchEl.dispatchEvent(new Event("input", { bubbles: true }));
+    await flushUi(25);
+    expect(host.querySelector('[data-testid="popup-calc-pill"]')?.textContent).toContain("1740");
+    (host.querySelector('[data-testid="popup-calc-paste-btn"]') as HTMLButtonElement)?.click();
+    await flushUi(25);
+    expect(pastedTexts).toContain("1740");
+    searchEl.value = "";
+    searchEl.dispatchEvent(new Event("input", { bubbles: true }));
+    await flushUi(20);
+
+    // 33. Note context menu: Quick Slot 1 assignment + One-Time Edit & Paste
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    await flushUi(25);
+    const workNoteMain = host.querySelector(
+      '.p-note-card[data-note-id="n-work-2"] .p-item-main',
+    ) as HTMLButtonElement;
+    workNoteMain?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, clientX: 50, clientY: 50 }),
+    );
+    await flushUi(20);
+    (host.querySelector('[data-testid="popup-ctx-note-slot-0"]') as HTMLButtonElement)?.click();
+    await flushUi(25);
+    expect(quickSlotCalls).toEqual([{ slot: 0, noteId: "n-work-2" }]);
+
+    workNoteMain?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, clientX: 50, clientY: 50 }),
+    );
+    await flushUi(20);
+    (host.querySelector('[data-testid="popup-ctx-note-edit-once"]') as HTMLButtonElement)?.click();
+    await flushUi(25);
+    const editInput = host.querySelector(
+      '[data-testid="popup-one-time-edit-input"]',
+    ) as HTMLTextAreaElement;
+    expect(editInput).not.toBeNull();
+    editInput.value = "Tek Seferlik Özel Metin";
+    editInput.dispatchEvent(new Event("input", { bubbles: true }));
+    (host.querySelector('[data-testid="popup-one-time-edit-paste"]') as HTMLButtonElement)?.click();
+    await flushUi(25);
+    expect(pastedTexts).toContain("Tek Seferlik Özel Metin");
+
+    // 34. Top drag bar moves popup and automatically pins & saves position
+    const dragBar = host.querySelector('[data-testid="popup-drag-bar"]') as HTMLDivElement;
+    expect(dragBar).not.toBeNull();
+    const dragDown = new MouseEvent("pointerdown", { bubbles: true, button: 0 });
+    Object.defineProperty(dragDown, "screenX", { value: 200 });
+    Object.defineProperty(dragDown, "screenY", { value: 100 });
+    dragBar.dispatchEvent(dragDown);
+    const dragMove = new MouseEvent("pointermove", { bubbles: true });
+    Object.defineProperty(dragMove, "screenX", { value: 280 });
+    Object.defineProperty(dragMove, "screenY", { value: 130 });
+    window.dispatchEvent(dragMove);
+    window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+    await flushUi(30);
+    expect(moveCalls.length).toBeGreaterThanOrEqual(1);
+    expect(pinnedPosCalls.some((c) => c.pinned === true)).toBe(true);
+
+    // 35. Nested subcategories: breadcrumb, tree popover, dive-in, and Backspace up-navigation
+    const depthBox = host.querySelector('[data-testid="popup-depth-box"]');
+    expect(depthBox).not.toBeNull();
+    (
+      host.querySelector('[data-testid="popup-subcat-chip-sub-cust"]') as HTMLButtonElement
+    )?.click();
+    await flushUi(25);
+    expect(host.querySelector('[data-testid="popup-crumb-sub-cust"]')).not.toBeNull();
+    (host.querySelector('[data-testid="popup-subcat-chip-sub-vip"]') as HTMLButtonElement)?.click();
+    await flushUi(25);
+    expect(host.querySelector('[data-testid="popup-crumb-sub-vip"]')).not.toBeNull();
+
+    // Tree popover lists full nested hierarchy
+    (host.querySelector('[data-testid="popup-subcat-tree-btn"]') as HTMLButtonElement)?.click();
+    await flushUi(20);
+    expect(host.querySelector('[data-testid="popup-subcat-tree-popover"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="popup-tree-node-sub-vip"]')).not.toBeNull();
+    (host.querySelector('[data-testid="popup-subcat-tree-btn"]') as HTMLButtonElement)?.click();
+    await flushUi(20);
+
+    // Backspace goes up one level from sub-vip to sub-cust
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+    await flushUi(25);
+    expect(host.querySelector('[data-testid="popup-crumb-sub-vip"]')).toBeNull();
+    expect(host.querySelector('[data-testid="popup-crumb-sub-cust"]')).not.toBeNull();
+
+    // Top-bar + Alt Kat. button opens inline subcategory creator even on root categories
+    expect(host.querySelector('[data-testid="popup-top-subcat-btn"]')).not.toBeNull();
   });
 });

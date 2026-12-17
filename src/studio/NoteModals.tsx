@@ -297,6 +297,7 @@ export function NoteModals() {
                       name: catName(),
                       tone: catTone(),
                       locked: catLocked(),
+                      parentId: cm().parentId ?? null,
                     })
                   }
                 >

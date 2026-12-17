@@ -114,6 +114,22 @@ pub struct SystemAppearanceConfig {
     #[serde(default = "default_popup_size")]
     pub popup_size: String,
     #[serde(default)]
+    pub popup_custom_width: Option<f64>,
+    #[serde(default)]
+    pub popup_custom_height: Option<f64>,
+    #[serde(default)]
+    pub popup_pinned_position: bool,
+    #[serde(default)]
+    pub popup_custom_x: Option<i32>,
+    #[serde(default)]
+    pub popup_custom_y: Option<i32>,
+    #[serde(default)]
+    pub popup_always_plain_paste: bool,
+    #[serde(default)]
+    pub popup_serial_paste: bool,
+    #[serde(default)]
+    pub popup_quick_slot_note_ids: [Option<String>; 3],
+    #[serde(default)]
     pub auto_backup_enabled: bool,
     #[serde(default)]
     pub auto_backup_dir: String,
@@ -164,6 +180,14 @@ impl Default for SystemAppearanceConfig {
             density: default_density(),
             color_palette: default_color_palette(),
             popup_size: default_popup_size(),
+            popup_custom_width: None,
+            popup_custom_height: None,
+            popup_pinned_position: false,
+            popup_custom_x: None,
+            popup_custom_y: None,
+            popup_always_plain_paste: false,
+            popup_serial_paste: false,
+            popup_quick_slot_note_ids: [None, None, None],
             auto_backup_enabled: false,
             auto_backup_dir: String::new(),
             last_auto_backup_ms: 0,
@@ -197,6 +221,16 @@ impl SystemAppearanceConfig {
             "sm" | "lg" => self.popup_size.trim().to_owned(),
             _ => "md".to_owned(),
         };
+        self.popup_custom_width = self
+            .popup_custom_width
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(300.0, 760.0));
+        self.popup_custom_height = self
+            .popup_custom_height
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(320.0, 860.0));
+        self.popup_custom_x = self.popup_custom_x.map(|v| v.clamp(-7680, 15360));
+        self.popup_custom_y = self.popup_custom_y.map(|v| v.clamp(-4320, 8640));
         self.auto_backup_dir = self.auto_backup_dir.trim().chars().take(512).collect();
         self
     }
@@ -220,6 +254,10 @@ pub struct AppRule {
     pub block_trigger: bool,
     pub paste_method: PasteRuleMethod,
     pub auto_profile_id: Option<String>,
+    #[serde(default)]
+    pub force_plain_paste: bool,
+    #[serde(default)]
+    pub popup_size: Option<String>,
     pub note: String,
     pub updated_at: i64,
 }
@@ -752,6 +790,12 @@ impl StorageEngine {
 
     pub fn list_app_rules(&self) -> PanomResult<Vec<AppRule>> {
         self.with_inner(|guard| {
+            let ui_prefs: std::collections::HashMap<String, (bool, Option<String>)> =
+                get_setting(&guard.conn, "app_rule_ui_prefs_v1")
+                    .ok()
+                    .flatten()
+                    .and_then(|b| serde_json::from_slice(&b).ok())
+                    .unwrap_or_default();
             let mut stmt = guard.conn.prepare(
                 "SELECT process_name, CASE WHEN rule_kind = 'block' THEN 1 ELSE 0 END, paste_method, profile_id, note, updated_at
                  FROM app_rules
@@ -759,11 +803,16 @@ impl StorageEngine {
             )?;
             let rows = stmt.query_map([], |row| {
                 let method_raw: String = row.get(2)?;
+                let proc_name: String = row.get(0)?;
+                let (force_plain, p_size) =
+                    ui_prefs.get(&proc_name).cloned().unwrap_or((false, None));
                 Ok(AppRule {
-                    process_name: row.get(0)?,
+                    process_name: proc_name,
                     block_trigger: row.get::<_, i64>(1)? != 0,
                     paste_method: PasteRuleMethod::parse(&method_raw),
                     auto_profile_id: row.get(3)?,
+                    force_plain_paste: force_plain,
+                    popup_size: p_size,
                     note: row.get(4)?,
                     updated_at: row.get(5)?,
                 })
@@ -789,15 +838,39 @@ impl StorageEngine {
             .map(normalize_profile_id)
             .filter(|p| p != "all");
         let now = now_ms();
+        let clean_popup_size = rule
+            .popup_size
+            .as_deref()
+            .filter(|s| matches!(*s, "sm" | "md" | "lg"))
+            .map(ToOwned::to_owned);
         let saved = AppRule {
             process_name: proc_name,
             block_trigger: rule.block_trigger,
             paste_method: rule.paste_method,
             auto_profile_id: auto_profile,
+            force_plain_paste: rule.force_plain_paste,
+            popup_size: clean_popup_size,
             note: rule.note.trim().chars().take(120).collect(),
             updated_at: now,
         };
         self.with_inner(|guard| {
+            let mut ui_prefs: std::collections::HashMap<String, (bool, Option<String>)> =
+                get_setting(&guard.conn, "app_rule_ui_prefs_v1")
+                    .ok()
+                    .flatten()
+                    .and_then(|b| serde_json::from_slice(&b).ok())
+                    .unwrap_or_default();
+            if saved.force_plain_paste || saved.popup_size.is_some() {
+                ui_prefs.insert(
+                    saved.process_name.clone(),
+                    (saved.force_plain_paste, saved.popup_size.clone()),
+                );
+            } else {
+                ui_prefs.remove(&saved.process_name);
+            }
+            if let Ok(raw) = serde_json::to_vec(&ui_prefs) {
+                let _ = put_setting(&guard.conn, "app_rule_ui_prefs_v1", &raw);
+            }
             let rule_kind = if saved.block_trigger { "block" } else { "allow" };
             guard.conn.execute(
                 "INSERT INTO app_rules (id, process_name, rule_kind, paste_method, profile_id, note, updated_at)
@@ -880,6 +953,8 @@ mod tests {
                 block_trigger: false,
                 paste_method: PasteRuleMethod::CtrlShiftV,
                 auto_profile_id: Some("work".to_owned()),
+                force_plain_paste: true,
+                popup_size: Some("lg".to_owned()),
                 note: "Terminal".to_owned(),
                 updated_at: 0,
             })

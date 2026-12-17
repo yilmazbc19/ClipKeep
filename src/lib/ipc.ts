@@ -1032,6 +1032,7 @@ export interface FolderRecord {
   name: string;
   sortOrder: number;
   isLocked: boolean;
+  parentId?: string | null;
   profileId?: string | null;
   color?: string | null;
   icon?: string | null;
@@ -1320,6 +1321,7 @@ export async function storageCreateFolder(
   profileId?: string | null,
   color?: string | null,
   icon?: string | null,
+  parentId?: string | null,
 ): Promise<string> {
   if (!isTauriRuntime()) return "preview-folder-id";
   return invoke<string>("storage_create_folder", {
@@ -1328,6 +1330,7 @@ export async function storageCreateFolder(
     profileId: profileId ?? null,
     color: color ?? null,
     icon: icon ?? null,
+    parentId: parentId ?? null,
   });
 }
 
@@ -5597,6 +5600,14 @@ export interface SystemAppearanceConfig {
   density?: DensityMode;
   colorPalette?: ColorPaletteId;
   popupSize?: PopupSizePreset;
+  popupCustomWidth?: number | null;
+  popupCustomHeight?: number | null;
+  popupPinnedPosition?: boolean;
+  popupCustomX?: number | null;
+  popupCustomY?: number | null;
+  popupAlwaysPlainPaste?: boolean;
+  popupSerialPaste?: boolean;
+  popupQuickSlotNoteIds?: Array<string | null>;
   autoBackupEnabled?: boolean;
   autoBackupDir?: string;
   lastAutoBackupMs?: number;
@@ -5617,6 +5628,8 @@ export interface AppRule {
   blockTrigger: boolean;
   pasteMethod: PasteRuleMethod;
   autoProfileId: string | null;
+  forcePlainPaste?: boolean;
+  popupSize?: PopupSizePreset | null;
   note: string;
   updatedAt: number;
 }
@@ -6039,12 +6052,125 @@ export async function resizePopupWindow(size: PopupSizePreset): Promise<SystemAp
     const next: SystemAppearanceConfig = {
       ...previewSystemState.appearance,
       popupSize: size,
+      popupCustomWidth: null,
+      popupCustomHeight: null,
     };
     previewSystemState = { ...previewSystemState, appearance: next };
     applyDocumentAppearance(next);
     return next;
   }
   const saved = await invoke<SystemAppearanceConfig>("resize_popup_window", { size });
+  applyDocumentAppearance(saved);
+  return saved;
+}
+
+export async function previewPopupCustomSize(width: number, height: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("preview_popup_custom_size", { width, height });
+}
+
+export async function previewPopupMove(dx: number, dy: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("preview_popup_move", { dx: Math.round(dx), dy: Math.round(dy) });
+}
+
+export async function savePopupCustomSize(
+  width: number,
+  height: number,
+): Promise<SystemAppearanceConfig> {
+  const clampedW = Math.round(Math.max(300, Math.min(760, width)));
+  const clampedH = Math.round(Math.max(320, Math.min(860, height)));
+  if (!isTauriRuntime()) {
+    const next: SystemAppearanceConfig = {
+      ...previewSystemState.appearance,
+      popupCustomWidth: clampedW,
+      popupCustomHeight: clampedH,
+    };
+    previewSystemState = { ...previewSystemState, appearance: next };
+    applyDocumentAppearance(next);
+    return next;
+  }
+  const saved = await invoke<SystemAppearanceConfig>("save_popup_custom_size", {
+    width: clampedW,
+    height: clampedH,
+  });
+  applyDocumentAppearance(saved);
+  return saved;
+}
+
+export async function savePopupPinnedPosition(
+  pinned: boolean,
+  x?: number | null,
+  y?: number | null,
+): Promise<SystemAppearanceConfig> {
+  if (!isTauriRuntime()) {
+    const next: SystemAppearanceConfig = {
+      ...previewSystemState.appearance,
+      popupPinnedPosition: pinned,
+      popupCustomX: x ?? previewSystemState.appearance.popupCustomX ?? null,
+      popupCustomY: y ?? previewSystemState.appearance.popupCustomY ?? null,
+    };
+    previewSystemState = { ...previewSystemState, appearance: next };
+    applyDocumentAppearance(next);
+    return next;
+  }
+  const saved = await invoke<SystemAppearanceConfig>("save_popup_pinned_position", {
+    pinned,
+    x: x ?? null,
+    y: y ?? null,
+  });
+  applyDocumentAppearance(saved);
+  return saved;
+}
+
+export async function savePopupPasteModes(
+  alwaysPlain?: boolean,
+  serialPaste?: boolean,
+): Promise<SystemAppearanceConfig> {
+  if (!isTauriRuntime()) {
+    const next: SystemAppearanceConfig = {
+      ...previewSystemState.appearance,
+      popupAlwaysPlainPaste:
+        alwaysPlain ?? previewSystemState.appearance.popupAlwaysPlainPaste ?? false,
+      popupSerialPaste: serialPaste ?? previewSystemState.appearance.popupSerialPaste ?? false,
+    };
+    previewSystemState = { ...previewSystemState, appearance: next };
+    applyDocumentAppearance(next);
+    return next;
+  }
+  const saved = await invoke<SystemAppearanceConfig>("save_popup_paste_modes", {
+    alwaysPlain: alwaysPlain ?? null,
+    serialPaste: serialPaste ?? null,
+  });
+  applyDocumentAppearance(saved);
+  return saved;
+}
+
+export async function savePopupQuickSlotNote(
+  slot: number,
+  noteId: string | null,
+): Promise<SystemAppearanceConfig> {
+  if (!isTauriRuntime()) {
+    const prev = previewSystemState.appearance.popupQuickSlotNoteIds ?? [null, null, null];
+    const nextSlots = [...prev];
+    if (noteId) {
+      for (let i = 0; i < nextSlots.length; i++) {
+        if (nextSlots[i] === noteId) nextSlots[i] = null;
+      }
+    }
+    nextSlots[slot] = noteId;
+    const next: SystemAppearanceConfig = {
+      ...previewSystemState.appearance,
+      popupQuickSlotNoteIds: nextSlots,
+    };
+    previewSystemState = { ...previewSystemState, appearance: next };
+    applyDocumentAppearance(next);
+    return next;
+  }
+  const saved = await invoke<SystemAppearanceConfig>("save_popup_quick_slot_note", {
+    slot,
+    noteId,
+  });
   applyDocumentAppearance(saved);
   return saved;
 }

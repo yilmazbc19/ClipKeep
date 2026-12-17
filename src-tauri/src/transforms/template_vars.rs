@@ -308,8 +308,14 @@ fn is_known_template_tag(tag: &str) -> bool {
             | "clipboard"
             | "uuid"
             | "uuid7"
+            | "sayac"
+            | "sayaç"
+            | "counter"
     ) || lower.starts_with("tarih:")
         || lower.starts_with("date:")
+        || lower.starts_with("sayac:")
+        || lower.starts_with("sayaç:")
+        || lower.starts_with("counter:")
         || lower.starts_with("totp:")
         || lower.starts_with("rastgele_sifre")
         || lower.starts_with("rastgele_şifre")
@@ -434,6 +440,49 @@ pub fn resolve_template_vars(
             resolved_var_count += 1;
         } else if tag_low == "uuid7" {
             out.push_str(&uuid::Uuid::now_v7().to_string());
+            resolved_var_count += 1;
+        } else if tag_low == "sayac"
+            || tag_low == "sayaç"
+            || tag_low == "counter"
+            || tag_low.starts_with("sayac:")
+            || tag_low.starts_with("sayaç:")
+            || tag_low.starts_with("counter:")
+        {
+            let pad_width = tag_raw
+                .split_once(':')
+                .map_or(0, |(_, spec)| {
+                    let s = spec.trim();
+                    if !s.is_empty() && s.starts_with('0') && s.chars().all(|c| c.is_ascii_digit())
+                    {
+                        s.len().min(12)
+                    } else {
+                        s.parse::<usize>().unwrap_or(0).min(12)
+                    }
+                });
+            let val = if let Some(storage) = ctx.storage {
+                if ctx.preview_mode {
+                    storage.peek_template_counter()?
+                } else {
+                    storage.next_template_counter()?
+                }
+            } else {
+                static MEM_COUNTER: std::sync::atomic::AtomicU64 =
+                    std::sync::atomic::AtomicU64::new(0);
+                if ctx.preview_mode {
+                    MEM_COUNTER
+                        .load(std::sync::atomic::Ordering::Acquire)
+                        .saturating_add(1)
+                } else {
+                    MEM_COUNTER
+                        .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+                        .saturating_add(1)
+                }
+            };
+            if pad_width > 1 {
+                out.push_str(&format!("{val:0pad_width$}"));
+            } else {
+                out.push_str(&val.to_string());
+            }
             resolved_var_count += 1;
         } else if tag_low == "rastgele_sifre"
             || tag_low == "rastgele_şifre"

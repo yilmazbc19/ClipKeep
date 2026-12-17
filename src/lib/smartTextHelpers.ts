@@ -106,3 +106,189 @@ function boundedEditDistance(a: string, b: string, limit: number): number {
   }
   return prev[n];
 }
+
+/**
+ * Safely evaluates a simple arithmetic expression (e.g. "1450*1.20", "(250+50)/3")
+ * without eval/Function. Requires at least one operator so plain numbers don't trigger.
+ */
+export function evaluateSimpleMath(raw: string): string | null {
+  const s = raw.trim().replace(/,/g, ".").replace(/×/g, "*").replace(/÷/g, "/");
+  if (s.length < 3 || s.length > 80) return null;
+  if (!/[+\-*/%]/.test(s)) return null;
+  if (!/^[\d.\s+\-*/%()]+$/.test(s)) return null;
+
+  let pos = 0;
+  const skipWs = () => {
+    while (pos < s.length && s[pos] === " ") pos++;
+  };
+
+  const parseExpr = (): number => {
+    let left = parseTerm();
+    while (true) {
+      skipWs();
+      const ch = s[pos];
+      if (ch === "+" || ch === "-") {
+        pos++;
+        const right = parseTerm();
+        left = ch === "+" ? left + right : left - right;
+      } else {
+        break;
+      }
+    }
+    return left;
+  };
+
+  const parseTerm = (): number => {
+    let left = parseFactor();
+    while (true) {
+      skipWs();
+      const ch = s[pos];
+      if (ch === "*" || ch === "/" || ch === "%") {
+        pos++;
+        const right = parseFactor();
+        if (ch === "*") left *= right;
+        else if (ch === "/") {
+          if (right === 0) return Number.NaN;
+          left /= right;
+        } else {
+          if (right === 0) return Number.NaN;
+          left %= right;
+        }
+      } else {
+        break;
+      }
+    }
+    return left;
+  };
+
+  const parseFactor = (): number => {
+    skipWs();
+    if (s[pos] === "+" || s[pos] === "-") {
+      const sign = s[pos] === "-" ? -1 : 1;
+      pos++;
+      return sign * parseFactor();
+    }
+    if (s[pos] === "(") {
+      pos++;
+      const inner = parseExpr();
+      skipWs();
+      if (s[pos] !== ")") return Number.NaN;
+      pos++;
+      return inner;
+    }
+    const start = pos;
+    let dots = 0;
+    while (pos < s.length && ((s[pos] >= "0" && s[pos] <= "9") || s[pos] === ".")) {
+      if (s[pos] === ".") dots++;
+      if (dots > 1) return Number.NaN;
+      pos++;
+    }
+    if (pos === start) return Number.NaN;
+    return Number(s.slice(start, pos));
+  };
+
+  const val = parseExpr();
+  skipWs();
+  if (pos !== s.length || !Number.isFinite(val)) return null;
+  const rounded = Math.round(val * 1_000_000) / 1_000_000;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+}
+
+/**
+ * Parses TSV (Excel/Google Sheets) or Markdown table text into flat non-empty cell values
+ * for sequential Tab-Chain form filling.
+ */
+export function parseTableCellsForTabFill(raw: string): string[] {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const cells: string[] = [];
+  for (const line of lines) {
+    if (/^\|?[\s:-]+(?:\|[\s:-]+)+\|?$/.test(line)) continue; // skip markdown separator row
+    const parts = line.includes("\t")
+      ? line.split("\t")
+      : line.replace(/^\|/, "").replace(/\|$/, "").split("|");
+    for (const p of parts) {
+      const clean = p.trim();
+      if (clean) cells.push(clean);
+    }
+  }
+  return cells;
+}
+
+export interface FolderTreeNodeLike {
+  id: string;
+  parentId?: string | null;
+}
+
+export function getFolderPath<T extends FolderTreeNodeLike>(
+  folders: readonly T[],
+  folderId: string,
+): T[] {
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const path: T[] = [];
+  const seen = new Set<string>();
+  let cur = byId.get(folderId);
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    path.unshift(cur);
+    cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+  }
+  return path;
+}
+
+export function getFolderRootId<T extends FolderTreeNodeLike>(
+  folders: readonly T[],
+  folderId: string,
+): string {
+  return getFolderPath(folders, folderId)[0]?.id ?? folderId;
+}
+
+export function getDirectChildFolders<T extends FolderTreeNodeLike>(
+  folders: readonly T[],
+  parentId: string | null,
+): T[] {
+  return folders.filter((f) => (f.parentId ?? null) === parentId);
+}
+
+export function getFolderDescendantIds<T extends FolderTreeNodeLike>(
+  folders: readonly T[],
+  folderId: string,
+): Set<string> {
+  const ids = new Set<string>([folderId]);
+  const queue = [folderId];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    if (!cur) continue;
+    for (const ch of folders) {
+      if ((ch.parentId ?? null) === cur && !ids.has(ch.id)) {
+        ids.add(ch.id);
+        queue.push(ch.id);
+      }
+    }
+  }
+  return ids;
+}
+
+export function flattenFolderTree<T extends FolderTreeNodeLike>(
+  folders: readonly T[],
+): Array<{ folder: T; depth: number }> {
+  const out: Array<{ folder: T; depth: number }> = [];
+  const visited = new Set<string>();
+  const folderIds = new Set(folders.map((f) => f.id));
+
+  const walk = (parentId: string | null, depth: number) => {
+    for (const f of folders) {
+      const pid = f.parentId && folderIds.has(f.parentId) ? f.parentId : null;
+      if (pid === parentId && !visited.has(f.id)) {
+        visited.add(f.id);
+        out.push({ folder: f, depth });
+        walk(f.id, depth + 1);
+      }
+    }
+  };
+
+  walk(null, 0);
+  return out;
+}

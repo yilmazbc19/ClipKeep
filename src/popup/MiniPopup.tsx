@@ -28,6 +28,7 @@ import {
   copySensitiveTextToClipboard,
   type DecryptedClipSummary,
   type FolderRecord,
+  type FontScaleMode,
   formatIpcError,
   getPopupContext,
   getStorageDiagnostics,
@@ -51,6 +52,8 @@ import {
   parseTemplatePromptsRequiredError,
   pasteItem,
   pasteItemBurn,
+  previewPopupCustomSize,
+  previewPopupMove,
   type QuickActionsSessionSnapshot,
   qrDecodeFromClipboardImage,
   qrDecodeFromScreenSnip,
@@ -62,6 +65,10 @@ import {
   runOcrForClip,
   type StoredOcrPayload,
   type SystemAppearanceConfig,
+  savePopupCustomSize,
+  savePopupPasteModes,
+  savePopupPinnedPosition,
+  savePopupQuickSlotNote,
   securityTogglePrivacyBlur,
   setPopupSearchFocus,
   setPopupStickyOpen,
@@ -69,6 +76,7 @@ import {
   snippetsUpsert,
   stickySessionStart,
   storageClearClips,
+  storageCreateFolder,
   storageCreateNoteBlock,
   storageCreateNoteFromClips,
   storageDeleteClip,
@@ -123,7 +131,16 @@ import {
   setActiveCategoryMemoryProfile,
   sortNotesByContextAndPin,
 } from "../lib/popupCategoryMemory";
-import { fuzzyMatchScore } from "../lib/smartTextHelpers";
+import {
+  evaluateSimpleMath,
+  flattenFolderTree,
+  fuzzyMatchScore,
+  getDirectChildFolders,
+  getFolderDescendantIds,
+  getFolderPath,
+  getFolderRootId,
+  parseTableCellsForTabFill,
+} from "../lib/smartTextHelpers";
 import {
   clearRememberedTemplatePrompts,
   formatTabChainOutcomeMessage,
@@ -158,6 +175,7 @@ interface PopCategory {
   id: string;
   name: string;
   locked?: boolean;
+  parentId?: string | null;
   color?: string | null;
   tone?: string | null;
 }
@@ -262,6 +280,40 @@ export function MiniPopup() {
   const [ptrDragNoteId, setPtrDragNoteId] = createSignal<string | null>(null);
   const [ptrDragDy, setPtrDragDy] = createSignal(0);
   const [popupSize, setPopupSize] = createSignal<PopupSizePreset>("md");
+  const [hasCustomSize, setHasCustomSize] = createSignal(false);
+  const [popupPinnedPos, setPopupPinnedPos] = createSignal(false);
+  const [alwaysPlainPaste, setAlwaysPlainPaste] = createSignal(false);
+  const [serialPaste, setSerialPaste] = createSignal(false);
+  const [quickSlotNoteIds, setQuickSlotNoteIds] = createSignal<Array<string | null>>([
+    null,
+    null,
+    null,
+  ]);
+  const [oneTimeEditDraft, setOneTimeEditDraft] = createSignal<{
+    text: string;
+    isSensitive: boolean;
+  } | null>(null);
+  const [subcatTreeOpen, setSubcatTreeOpen] = createSignal(false);
+  const [subcatCreateOpen, setSubcatCreateOpen] = createSignal(false);
+  const [subcatNewName, setSubcatNewName] = createSignal("");
+  const [dropShelfItems, setDropShelfItems] = createSignal<
+    Array<{ id: string; label: string; text: string }>
+  >([]);
+  const [appRulesCache, setAppRulesCache] = createSignal<
+    Array<{
+      processName: string;
+      forcePlainPaste?: boolean;
+      popupSize?: PopupSizePreset | null;
+    }>
+  >([]);
+  const [appendClipDraft, setAppendClipDraft] = createSignal<{
+    content: string;
+    isSensitive: boolean;
+  } | null>(null);
+  const [resizingSize, setResizingSize] = createSignal<{ w: number; h: number } | null>(null);
+  const [hoverPreview, setHoverPreview] = createSignal<{ title: string; body: string } | null>(
+    null,
+  );
   const [dragFolderId, setDragFolderId] = createSignal<string | null>(null);
   const [dropFolderId, setDropFolderId] = createSignal<string | null>(null);
   let popupBodyRef: HTMLDivElement | undefined;
@@ -487,7 +539,7 @@ export function MiniPopup() {
   };
 
   const maybeHideAfterAction = async () => {
-    if (inTauri && !stickyOpen()) {
+    if (inTauri && !stickyOpen() && !serialPaste()) {
       await hidePopup();
     }
   };
@@ -640,6 +692,7 @@ export function MiniPopup() {
         id: f.id,
         name: f.name,
         locked: f.isLocked,
+        parentId: f.parentId ?? null,
         color: f.color ?? null,
       }));
       setCategories(nextCats);
@@ -648,6 +701,12 @@ export function MiniPopup() {
         (!activeCatId() || !nextCats.some((c) => c.id === activeCatId()))
       ) {
         setActiveCatId(pickInitialCategoryId(nextCats));
+      }
+      if (!userMovedSelection && activeCatId() !== "pano" && activeContextKey()) {
+        const ctxNote = notes().find((n) => !isPopNoteLocked(n) && noteMatchesContext(n));
+        if (ctxNote && nextCats.some((c) => c.id === ctxNote.categoryId && !c.locked)) {
+          setActiveCatId(ctxNote.categoryId);
+        }
       }
       setClips(
         lastBackendClips.map((c) => ({
@@ -893,10 +952,292 @@ export function MiniPopup() {
     }
   }
 
+  let latestAppearanceCfg: SystemAppearanceConfig | null = null;
+  let resizeHudTimer: number | undefined;
+  let resizeSaveTimer: number | undefined;
+  let moveSyncTimer: number | undefined;
+  let hoverPreviewTimer: number | undefined;
+
+  const clearHoverPreview = () => {
+    if (hoverPreviewTimer !== undefined) {
+      window.clearTimeout(hoverPreviewTimer);
+      hoverPreviewTimer = undefined;
+    }
+    setHoverPreview(null);
+  };
+
+  const scheduleHoverPreview = (n: PopNote) => {
+    clearHoverPreview();
+    if (isPopNoteLocked(n) || openNoteId() || inlineEditNoteId()) return;
+    const fullText = n.blocks
+      .filter((b) => canReadPopBlock(n, b))
+      .map((b) => b.value)
+      .join("\n")
+      .trim();
+    if (fullText.length <= 90 && !fullText.includes("\n")) return;
+    hoverPreviewTimer = window.setTimeout(() => {
+      hoverPreviewTimer = undefined;
+      if (isPopNoteLocked(n) || openNoteId() || inlineEditNoteId()) return;
+      const truncated = fullText.length > 600 ? `${fullText.slice(0, 600)}…` : fullText;
+      setHoverPreview({ title: n.title, body: truncated });
+    }, 420);
+  };
+
+  const togglePinPopupPosition = async () => {
+    const nextPinned = !popupPinnedPos();
+    setPopupPinnedPos(nextPinned);
+    try {
+      const saved = await savePopupPinnedPosition(nextPinned);
+      applyPopupAppearance(saved);
+      toast(nextPinned ? t("popup.pinPosOnToast") : t("popup.pinPosOffToast"));
+    } catch (err) {
+      setPopupPinnedPos(!nextPinned);
+      toast(formatIpcError(err));
+    }
+  };
+
+  const stepPopupHeight = (deltaH: number) => {
+    const curW = Math.round(
+      Math.max(
+        300,
+        Math.min(760, window.innerWidth || latestAppearanceCfg?.popupCustomWidth || 380),
+      ),
+    );
+    const curH = Math.round(
+      Math.max(
+        320,
+        Math.min(860, window.innerHeight || latestAppearanceCfg?.popupCustomHeight || 460),
+      ),
+    );
+    const nextH = Math.round(Math.max(320, Math.min(860, curH + deltaH)));
+    setResizingSize({ w: curW, h: nextH });
+    if (resizeHudTimer !== undefined) window.clearTimeout(resizeHudTimer);
+    resizeHudTimer = window.setTimeout(() => {
+      resizeHudTimer = undefined;
+      setResizingSize(null);
+    }, 900);
+    if (inTauri) {
+      void previewPopupCustomSize(curW, nextH).catch(() => {});
+      if (resizeSaveTimer !== undefined) window.clearTimeout(resizeSaveTimer);
+      resizeSaveTimer = window.setTimeout(() => {
+        resizeSaveTimer = undefined;
+        void savePopupCustomSize(curW, nextH)
+          .then((saved) => applyPopupAppearance(saved))
+          .catch(() => {});
+      }, 220);
+    } else {
+      void savePopupCustomSize(curW, nextH)
+        .then((saved) => applyPopupAppearance(saved))
+        .catch(() => {});
+    }
+  };
+
+  const cycleFontScale = async (nextScale: FontScaleMode) => {
+    const baseCfg: SystemAppearanceConfig = latestAppearanceCfg ?? {
+      theme: resolveInitialTheme(),
+      backdrop: "mica",
+      opacity: 96,
+      autostartMinimized: false,
+      trayDoubleClick: "popup",
+      autoProfileSwitch: true,
+      fontScale: "md",
+    };
+    const optimistic: SystemAppearanceConfig = { ...baseCfg, fontScale: nextScale };
+    latestAppearanceCfg = optimistic;
+    applyDocumentAppearance(optimistic);
+    toast(t("popup.fontZoomToast", { scale: nextScale.toUpperCase() }));
+    try {
+      const saved = await systemUpdateAppearance(optimistic);
+      applyPopupAppearance(saved);
+    } catch {
+      // keep optimistic feedback if offline/preview
+    }
+  };
+
+  const handlePopupWheelZoom = (ev: WheelEvent) => {
+    if (!ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    ev.preventDefault();
+    const order: FontScaleMode[] = ["sm", "md", "lg"];
+    const cur = latestAppearanceCfg?.fontScale ?? "md";
+    const idx = order.indexOf(cur);
+    const dir = ev.deltaY < 0 ? 1 : -1;
+    const nextIdx = Math.max(0, Math.min(order.length - 1, (idx >= 0 ? idx : 1) + dir));
+    const nextScale = order[nextIdx];
+    if (nextScale === cur && latestAppearanceCfg) return;
+    void cycleFontScale(nextScale);
+  };
+
+  const toggleAlwaysPlainPaste = async () => {
+    const next = !alwaysPlainPaste();
+    setAlwaysPlainPaste(next);
+    try {
+      const saved = await savePopupPasteModes(next, undefined);
+      applyPopupAppearance(saved);
+      toast(next ? t("popup.alwaysPlainOnToast") : t("popup.alwaysPlainOffToast"));
+    } catch (err) {
+      setAlwaysPlainPaste(!next);
+      toast(formatIpcError(err));
+    }
+  };
+
+  const toggleSerialPaste = async () => {
+    const next = !serialPaste();
+    setSerialPaste(next);
+    try {
+      const saved = await savePopupPasteModes(undefined, next);
+      applyPopupAppearance(saved);
+      toast(next ? t("popup.serialPasteOnToast") : t("popup.serialPasteOffToast"));
+    } catch (err) {
+      setSerialPaste(!next);
+      toast(formatIpcError(err));
+    }
+  };
+
+  const appendClipToExistingNote = async (targetNote: PopNote) => {
+    const draft = appendClipDraft();
+    if (!draft) return;
+    setAppendClipDraft(null);
+    try {
+      if (inTauri) {
+        await storageCreateNoteBlock({
+          noteId: targetNote.id,
+          title: targetNote.title,
+          blockType: draft.isSensitive ? "secret" : "text",
+          label: t("sidebar.contentBlockLabel"),
+          content: draft.content,
+          isLocked: draft.isSensitive,
+        });
+        cachedNoteBlocks.delete(targetNote.id);
+        await hydratePopup();
+      } else {
+        setNotes((prev) =>
+          prev.map((n) =>
+            n.id === targetNote.id
+              ? {
+                  ...n,
+                  blocks: [
+                    ...n.blocks,
+                    {
+                      id: `pblk-${Date.now()}`,
+                      label: t("sidebar.contentBlockLabel"),
+                      value: draft.content,
+                      type: draft.isSensitive ? "secret" : "text",
+                      locked: draft.isSensitive,
+                    },
+                  ],
+                }
+              : n,
+          ),
+        );
+      }
+      toast(t("popup.appendToNoteSuccess", { title: targetNote.title }));
+    } catch (err) {
+      toast(formatIpcError(err));
+    }
+  };
+
+  const assignNoteQuickSlot = async (slot: number, note: PopNote) => {
+    const already = quickSlotNoteIds()[slot] === note.id;
+    const nextId = already ? null : note.id;
+    try {
+      const saved = await savePopupQuickSlotNote(slot, nextId);
+      applyPopupAppearance(saved);
+      toast(
+        nextId
+          ? t("popup.quickSlotAssignedToast", { title: note.title, slot: String(slot + 1) })
+          : t("popup.quickSlotClearedToast", { slot: String(slot + 1) }),
+      );
+    } catch (err) {
+      toast(formatIpcError(err));
+    }
+  };
+
+  const matchedAppRule = createMemo(() => {
+    const proc = (popupCtx()?.targetDecision?.processName ?? "").trim().toLowerCase();
+    if (!proc) return null;
+    return (
+      appRulesCache().find((r) => {
+        const rp = r.processName.trim().toLowerCase();
+        return rp && (proc === rp || proc.endsWith(`\\${rp}`));
+      }) ?? null
+    );
+  });
+
+  const effectivePlainPaste = () =>
+    alwaysPlainPaste() || Boolean(matchedAppRule()?.forcePlainPaste);
+
+  const openOneTimeEditModal = (text: string, isSensitive: boolean) => {
+    setOneTimeEditDraft({ text, isSensitive });
+  };
+
+  const liveCalcMatch = createMemo(() => {
+    const q = searchQuery().trim();
+    if (q) {
+      const res = evaluateSimpleMath(q);
+      if (res !== null) return { expr: q, val: res };
+    }
+    const topClip = clips()[0];
+    if (topClip && !topClip.isLocked && topClip.type !== "image" && topClip.type !== "files") {
+      const raw = (resolvedClipTexts()[topClip.id] ?? topClip.content).trim();
+      const res = evaluateSimpleMath(raw);
+      if (res !== null) return { expr: raw, val: res };
+    }
+    return null;
+  });
+
+  const startPopupWindowDrag = (ev: PointerEvent) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    let lastX = ev.screenX;
+    let lastY = ev.screenY;
+    let moved = false;
+    const onMove = (me: PointerEvent) => {
+      const dx = me.screenX - lastX;
+      const dy = me.screenY - lastY;
+      if (dx === 0 && dy === 0) return;
+      lastX = me.screenX;
+      lastY = me.screenY;
+      moved = true;
+      const dpr = window.devicePixelRatio || 1;
+      void previewPopupMove(dx * dpr, dy * dpr).catch(() => {});
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      if (moved) {
+        setPopupPinnedPos(true);
+        void savePopupPinnedPosition(true)
+          .then((saved) => {
+            applyPopupAppearance(saved);
+            toast(t("popup.pinPosOnToast"));
+          })
+          .catch(() => {});
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
   const applyPopupAppearance = (cfg: SystemAppearanceConfig) => {
+    latestAppearanceCfg = cfg;
     applyDocumentAppearance(cfg);
     if (cfg.popupSize === "sm" || cfg.popupSize === "md" || cfg.popupSize === "lg") {
       setPopupSize(cfg.popupSize);
+    }
+    setHasCustomSize(
+      typeof cfg.popupCustomWidth === "number" && typeof cfg.popupCustomHeight === "number",
+    );
+    setPopupPinnedPos(Boolean(cfg.popupPinnedPosition));
+    setAlwaysPlainPaste(Boolean(cfg.popupAlwaysPlainPaste));
+    setSerialPaste(Boolean(cfg.popupSerialPaste));
+    if (Array.isArray(cfg.popupQuickSlotNoteIds)) {
+      setQuickSlotNoteIds([
+        cfg.popupQuickSlotNoteIds[0] ?? null,
+        cfg.popupQuickSlotNoteIds[1] ?? null,
+        cfg.popupQuickSlotNoteIds[2] ?? null,
+      ]);
     }
     if (cfg.theme === "light" || cfg.theme === "dark") {
       applyTheme(cfg.theme, true, false);
@@ -915,7 +1256,10 @@ export function MiniPopup() {
     void hydratePopup();
     if (inTauri) {
       void systemGetState()
-        .then((sys) => applyPopupAppearance(sys.appearance))
+        .then((sys) => {
+          applyPopupAppearance(sys.appearance);
+          if (Array.isArray(sys.appRules)) setAppRulesCache(sys.appRules);
+        })
         .catch(() => {});
     }
 
@@ -962,6 +1306,8 @@ export function MiniPopup() {
           action:
             | "arrowUp"
             | "arrowDown"
+            | "resizeShorter"
+            | "resizeTaller"
             | "shiftArrowUp"
             | "shiftArrowDown"
             | "prevCategory"
@@ -1041,6 +1387,17 @@ export function MiniPopup() {
         listen("panom://ocr-snip-finished", () => void hydratePopup()),
         listen("panom://quick-actions-open", () => void refreshQuickSession()),
         listen("panom://totp-updated", () => void refreshPopupTotps(vaultUnlocked())),
+        listen("tauri://move", () => {
+          if (!popupPinnedPos()) return;
+          if (moveSyncTimer !== undefined) window.clearTimeout(moveSyncTimer);
+          moveSyncTimer = window.setTimeout(() => {
+            moveSyncTimer = undefined;
+            if (!popupPinnedPos()) return;
+            void savePopupPinnedPosition(true)
+              .then((saved) => applyPopupAppearance(saved))
+              .catch(() => {});
+          }, 320);
+        }),
       ]).then((fns) => unlisteners.push(...fns));
     }
 
@@ -1095,25 +1452,41 @@ export function MiniPopup() {
         setKbdMultiIds([]);
       } else if (openNoteId()) {
         setOpenNoteId(null);
+      } else if (subcatTreeOpen()) {
+        setSubcatTreeOpen(false);
+      } else if (subcatCreateOpen()) {
+        setSubcatCreateOpen(false);
+        setSubcatNewName("");
+        syncPopupInputFocusOnBlur();
       } else if (searchQuery().trim().length > 0 || document.activeElement === searchInputRef) {
         setSearchQuery("");
         searchInputRef?.blur();
         popupBodyRef?.focus({ preventScroll: true });
         restorePreSearchSelection();
       } else {
+        const curCat = categories().find((c) => c.id === activeCatId());
+        if (curCat?.parentId) {
+          setActiveCatId(curCat.parentId);
+          setSelectedIdx(0);
+          return;
+        }
         hidePopupAndClear();
       }
     };
 
     const switchCategory = (delta: -1 | 1) => {
-      const order = [...categories().map((c) => c.id), "pano"];
+      const rootCats = categories().filter((c) => !c.parentId);
+      const order = [...rootCats.map((c) => c.id), "pano"];
       if (order.length === 0) return;
-      const curIdx = order.indexOf(activeCatId());
+      const curKey =
+        activeCatId() === "pano" ? "pano" : getFolderRootId(categories(), activeCatId());
+      const curIdx = order.indexOf(curKey);
       const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + order.length) % order.length;
       const nextId = order[nextIdx];
       if (!nextId) return;
       setOpenNoteId(null);
       setKbdMultiIds([]);
+      setSubcatTreeOpen(false);
       if (noteFilter() !== "all") setNoteFilter("all");
       userMovedSelection = true;
       setActiveCatId(nextId);
@@ -1219,6 +1592,8 @@ export function MiniPopup() {
       action:
         | "arrowUp"
         | "arrowDown"
+        | "resizeShorter"
+        | "resizeTaller"
         | "shiftArrowUp"
         | "shiftArrowDown"
         | "prevCategory"
@@ -1239,6 +1614,14 @@ export function MiniPopup() {
         | "confirm",
       opts?: { plainTextOnly?: boolean; autoEnter?: boolean; slotIndex?: number },
     ) => {
+      if (action === "resizeShorter") {
+        stepPopupHeight(-30);
+        return;
+      }
+      if (action === "resizeTaller") {
+        stepPopupHeight(30);
+        return;
+      }
       if (action === "back") {
         handleBackNavigation();
         return;
@@ -1490,6 +1873,17 @@ export function MiniPopup() {
       }
       const count = visibleNavCount();
       const searchEmptyFocused = searchFocused && searchQuery().length === 0;
+      if (
+        (e.key === "ArrowDown" || e.key === "ArrowUp") &&
+        e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !inputFocused
+      ) {
+        e.preventDefault();
+        handlePopupNavAction(e.key === "ArrowDown" ? "resizeTaller" : "resizeShorter");
+        return;
+      }
       if (e.key === "ArrowDown" && count > 0) {
         e.preventDefault();
         handlePopupNavAction(e.shiftKey ? "shiftArrowDown" : "arrowDown");
@@ -2111,9 +2505,74 @@ export function MiniPopup() {
     return false;
   };
 
+  const activeRootCatId = createMemo(() => {
+    const cid = activeCatId();
+    if (!cid || cid === "pano") return cid;
+    return getFolderRootId(categories(), cid);
+  });
+
+  const activeFolderPath = createMemo(() => {
+    const cid = activeCatId();
+    if (!cid || cid === "pano") return [];
+    return getFolderPath(categories(), cid);
+  });
+
+  const activeChildFolders = createMemo(() => {
+    const cid = activeCatId();
+    if (!cid || cid === "pano") return [];
+    return getDirectChildFolders(categories(), cid);
+  });
+
+  const countNotesRecursive = (folderId: string): number => {
+    const scope = getFolderDescendantIds(categories(), folderId);
+    return notes().filter((n) => scope.has(n.categoryId)).length;
+  };
+
+  const createPopupSubcategory = async () => {
+    const name = subcatNewName().trim();
+    const parentId = activeCatId();
+    if (!name || !parentId || parentId === "pano") return;
+    const parentCat = categories().find((c) => c.id === parentId);
+    try {
+      let newId = `sub-${Date.now()}`;
+      if (inTauri) {
+        newId = await storageCreateFolder(
+          name,
+          Boolean(parentCat?.locked),
+          null,
+          parentCat?.color ?? null,
+          null,
+          parentId,
+        );
+        await hydratePopup();
+      } else {
+        setCategories((prev) => [
+          ...prev,
+          {
+            id: newId,
+            name,
+            locked: Boolean(parentCat?.locked),
+            parentId,
+            color: parentCat?.color ?? null,
+            tone: parentCat?.tone ?? null,
+          },
+        ]);
+      }
+      setSubcatCreateOpen(false);
+      setSubcatNewName("");
+      syncPopupInputFocusOnBlur();
+      setActiveCatId(newId);
+      setSelectedIdx(0);
+    } catch (err) {
+      toast(formatIpcError(err));
+    }
+  };
+
   const catNotesAll = createMemo(() => {
     const cid = activeCatId();
-    return cid ? notes().filter((n) => n.categoryId === cid) : notes();
+    if (!cid) return notes();
+    const scope = getFolderDescendantIds(categories(), cid);
+    return notes().filter((n) => scope.has(n.categoryId));
   });
 
   const visibleCatNotes = createMemo(() => {
@@ -2153,12 +2612,57 @@ export function MiniPopup() {
 
   const handlePopupResize = async (sz: PopupSizePreset) => {
     setPopupSize(sz);
+    setHasCustomSize(false);
     try {
       const saved = await resizePopupWindow(sz);
       applyPopupAppearance(saved);
     } catch (e) {
       toast(formatIpcError(e));
     }
+  };
+
+  const startPopupResizeDrag = (ev: PointerEvent, axis: "x" | "y" | "xy") => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const startX = ev.screenX;
+    const startY = ev.screenY;
+    const startW = Math.max(300, Math.min(760, Math.round(window.innerWidth || 384)));
+    const startH = Math.max(320, Math.min(860, Math.round(window.innerHeight || 490)));
+    let curW = startW;
+    let curH = startH;
+    let lastPreviewAt = 0;
+
+    setResizingSize({ w: curW, h: curH });
+
+    const onMove = (mv: PointerEvent) => {
+      const dx = axis === "x" || axis === "xy" ? mv.screenX - startX : 0;
+      const dy = axis === "y" || axis === "xy" ? mv.screenY - startY : 0;
+      curW = Math.max(300, Math.min(760, Math.round(startW + dx)));
+      curH = Math.max(320, Math.min(860, Math.round(startH + dy)));
+      setResizingSize({ w: curW, h: curH });
+      const now = performance.now();
+      if (inTauri && now - lastPreviewAt >= 16) {
+        lastPreviewAt = now;
+        void previewPopupCustomSize(curW, curH);
+      }
+    };
+
+    const onEnd = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+      setResizingSize(null);
+      if (curW !== startW || curH !== startH) {
+        setHasCustomSize(true);
+        void savePopupCustomSize(curW, curH)
+          .then((saved) => applyPopupAppearance(saved))
+          .catch((e) => toast(formatIpcError(e)));
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
   };
 
   const folderToneForCat = (catId: string): string | undefined => {
@@ -2972,7 +3476,7 @@ export function MiniPopup() {
         isSensitive: isSecret,
         storageItemId: storageItemId ?? undefined,
         noteId: noteId ?? undefined,
-        plainTextOnly: Boolean(opts?.plainTextOnly),
+        plainTextOnly: Boolean(opts?.plainTextOnly || effectivePlainPaste()),
         suffix: opts?.autoEnter ? "enter" : "none",
         templateInputs: opts?.templateInputs,
       });
@@ -2998,6 +3502,13 @@ export function MiniPopup() {
       await finishPasteOutcome(outcome, t("ctx.clipCopied"));
       if (opts?.burnAfterPasteNote) {
         await trashPopupNoteWithUndo(opts.burnAfterPasteNote);
+      }
+      if (serialPaste() && !openNoteId()) {
+        const count = visibleNavCount();
+        if (count > 1) {
+          setSelectedIdx((i) => Math.min(count - 1, i + 1));
+          scrollSelectedIntoView();
+        }
       }
       return true;
     } catch (e) {
@@ -3198,6 +3709,29 @@ export function MiniPopup() {
     } catch (e) {
       toast(formatIpcError(e));
     }
+  };
+
+  const pastePopupClipOcrText = async (c: PopClip, payload?: StoredOcrPayload | null) => {
+    if (c.isLocked) {
+      toast(t("clip.peekVaultLocked"));
+      return;
+    }
+    let ocrData = payload ?? null;
+    if (!ocrData && inTauri) {
+      try {
+        ocrData = await runOcrForClip(c.id);
+      } catch (e) {
+        toast(formatIpcError(e));
+        return;
+      }
+    }
+    const rawOcr = (ocrData?.text || ocrData?.preview || c.ocrPreview || "").trim();
+    if (!rawOcr || ocrData?.encryptedEmpty) {
+      toast(t("ocr.noTextFound"));
+      return;
+    }
+    const isSensitive = Boolean(ocrData?.isSecret || c.ocrIsSecret || c.isLocked);
+    await pasteIntoTarget(rawOcr, isSensitive, c.id);
   };
 
   const savePopupClipOcrAsNote = async (c: PopClip, payload?: StoredOcrPayload | null) => {
@@ -4154,6 +4688,7 @@ export function MiniPopup() {
             [t("popup.tplChipDate"), "{{tarih}}"],
             [t("popup.tplChipTime"), "{{saat}}"],
             [t("popup.tplChipClip"), "{{pano}}"],
+            [t("popup.tplChipCounter"), "{{sayac:0001}}"],
           ] as const
         ).map(([lbl, tok]) => (
           <button
@@ -4231,9 +4766,38 @@ export function MiniPopup() {
 
   return (
     <div class="mini-popup-root">
-      <div class="mini-popup" role="dialog" aria-label={t("sidebar.miniPano")}>
+      <div
+        class="mini-popup"
+        role="dialog"
+        aria-label={t("sidebar.miniPano")}
+        onWheel={(ev) => handlePopupWheelZoom(ev)}
+        onDragOver={(ev) => {
+          if (ev.dataTransfer?.types?.includes("text/plain")) {
+            ev.preventDefault();
+          }
+        }}
+        onDrop={(ev) => {
+          const txt = ev.dataTransfer?.getData("text/plain")?.trim();
+          if (!txt) return;
+          ev.preventDefault();
+          setDropShelfItems((prev) => [
+            { id: `drop-${Date.now()}`, label: txt.slice(0, 32), text: txt },
+            ...prev.slice(0, 4),
+          ]);
+          toast(t("popup.dropSavedToast"));
+        }}
+      >
         <div class="popup-header">
-          <div class="popup-top-row" data-tauri-drag-region>
+          <div
+            class="popup-drag-bar"
+            data-testid="popup-drag-bar"
+            aria-hidden="true"
+            title={t("popup.dragMoveHint")}
+            onPointerDown={(ev) => startPopupWindowDrag(ev)}
+          >
+            <span class="popup-drag-pill" aria-hidden="true" />
+          </div>
+          <div class="popup-top-row">
             <div
               style={{
                 display: "flex",
@@ -4257,6 +4821,40 @@ export function MiniPopup() {
                 onClick={() => toggleStickyPopup()}
               >
                 <SfIcon name="pinTop" size={12} />
+              </button>
+              <button
+                type="button"
+                data-testid="popup-pin-pos-btn"
+                class={`popup-sticky-btn ${popupPinnedPos() ? "active" : ""}`}
+                aria-pressed={popupPinnedPos()}
+                title={t("popup.pinPosBtn")}
+                aria-label={t("popup.pinPosBtn")}
+                onClick={() => void togglePinPopupPosition()}
+              >
+                <SfIcon name="pin" size={12} />
+              </button>
+              <button
+                type="button"
+                data-testid="popup-plain-paste-btn"
+                class={`popup-sticky-btn ${alwaysPlainPaste() ? "active" : ""}`}
+                aria-pressed={alwaysPlainPaste()}
+                title={t("popup.alwaysPlainBtn")}
+                aria-label={t("popup.alwaysPlainBtn")}
+                style={{ "font-size": "9px", "font-weight": "800", "letter-spacing": "-0.02em" }}
+                onClick={() => void toggleAlwaysPlainPaste()}
+              >
+                TXT
+              </button>
+              <button
+                type="button"
+                data-testid="popup-serial-paste-btn"
+                class={`popup-sticky-btn ${serialPaste() ? "active" : ""}`}
+                aria-pressed={serialPaste()}
+                title={t("popup.serialPasteBtn")}
+                aria-label={t("popup.serialPasteBtn")}
+                onClick={() => void toggleSerialPaste()}
+              >
+                <SfIcon name="arrowDown" size={12} />
               </button>
               <button
                 type="button"
@@ -4348,13 +4946,13 @@ export function MiniPopup() {
                 if (catStripRef) catStripRef.scrollLeft += e.deltaY !== 0 ? e.deltaY : e.deltaX;
               }}
             >
-              <For each={categories()}>
+              <For each={categories().filter((c) => !c.parentId)}>
                 {(c) => (
                   <button
                     type="button"
                     data-folder-tone={folderToneForCat(c.id)}
                     draggable={true}
-                    class={`cat-chip ${activeCatId() === c.id && !openNoteId() ? "active" : ""} ${dropFolderId() === c.id ? "drag-over-folder" : ""}`}
+                    class={`cat-chip ${activeRootCatId() === c.id && !openNoteId() ? "active" : ""} ${dropFolderId() === c.id ? "drag-over-folder" : ""}`}
                     onDragStart={(ev) => {
                       setDragFolderId(c.id);
                       ev.dataTransfer?.setData("text/panom-folder", c.id);
@@ -4442,7 +5040,174 @@ export function MiniPopup() {
             >
               ›
             </button>
+            <Show when={activeCatId() !== "pano" && !openNoteId()}>
+              <button
+                type="button"
+                data-testid="popup-top-subcat-btn"
+                class={`btn xs ${subcatCreateOpen() ? "primary" : ""}`}
+                aria-pressed={subcatCreateOpen()}
+                title={t("sidebar.addSubcategory")}
+                aria-label={t("sidebar.addSubcategory")}
+                style={{ "flex-shrink": "0" }}
+                onClick={() => {
+                  setSubcatCreateOpen((v) => !v);
+                  setSubcatTreeOpen(false);
+                }}
+              >
+                {t("popup.subcatAddBtn")}
+              </button>
+            </Show>
           </div>
+
+          <Show
+            when={
+              activeCatId() !== "pano" &&
+              !openNoteId() &&
+              (activeFolderPath().length > 1 ||
+                activeChildFolders().length > 0 ||
+                subcatCreateOpen())
+            }
+          >
+            <div class="popup-depth-box" data-testid="popup-depth-box">
+              <div class="popup-breadcrumb-row">
+                <button
+                  type="button"
+                  class={`popup-tree-btn ${subcatTreeOpen() ? "active" : ""}`}
+                  data-testid="popup-subcat-tree-btn"
+                  title={t("popup.subcatTreeBtn")}
+                  aria-label={t("popup.subcatTreeBtn")}
+                  onClick={() => setSubcatTreeOpen((v) => !v)}
+                >
+                  <SfIcon name="folder" size={11} />
+                </button>
+                <For each={activeFolderPath()}>
+                  {(node, idx) => (
+                    <>
+                      <Show when={idx() > 0}>
+                        <span class="popup-crumb-sep" aria-hidden="true">
+                          ›
+                        </span>
+                      </Show>
+                      <button
+                        type="button"
+                        class={`popup-crumb-btn ${node.id === activeCatId() ? "current" : ""}`}
+                        data-testid={`popup-crumb-${node.id}`}
+                        onClick={() => {
+                          setActiveCatId(node.id);
+                          setSelectedIdx(0);
+                          setSubcatTreeOpen(false);
+                        }}
+                      >
+                        {node.name}
+                      </button>
+                    </>
+                  )}
+                </For>
+                <button
+                  type="button"
+                  class="popup-subcat-add-btn"
+                  data-testid="popup-subcat-add-btn"
+                  onClick={() => {
+                    setSubcatCreateOpen((v) => !v);
+                    setSubcatTreeOpen(false);
+                  }}
+                >
+                  {t("popup.subcatAddBtn")}
+                </button>
+              </div>
+
+              <Show when={activeChildFolders().length > 0}>
+                <div class="popup-subcat-strip" data-testid="popup-subcat-strip">
+                  <span class="popup-subcat-chip active">
+                    <span>{t("popup.subcatAll")}</span>
+                    <span class="popup-subcat-count">{countNotesRecursive(activeCatId())}</span>
+                  </span>
+                  <For each={activeChildFolders()}>
+                    {(ch) => (
+                      <button
+                        type="button"
+                        class="popup-subcat-chip"
+                        data-testid={`popup-subcat-chip-${ch.id}`}
+                        onClick={() => {
+                          setActiveCatId(ch.id);
+                          setSelectedIdx(0);
+                          setSubcatTreeOpen(false);
+                        }}
+                      >
+                        <span>{ch.name}</span>
+                        <span class="popup-subcat-count">{countNotesRecursive(ch.id)}</span>
+                        <Show when={getDirectChildFolders(categories(), ch.id).length > 0}>
+                          <span aria-hidden="true" style={{ opacity: "0.6" }}>
+                            ›
+                          </span>
+                        </Show>
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </Show>
+
+              <Show when={subcatCreateOpen()}>
+                <div style={{ display: "flex", gap: "4px", "margin-top": "2px" }}>
+                  <input
+                    type="text"
+                    class="input"
+                    data-testid="popup-subcat-input"
+                    style={{ "font-size": "11.5px", padding: "3px 7px", flex: "1" }}
+                    placeholder={t("popup.subcatAddPrompt", {
+                      name: categories().find((c) => c.id === activeCatId())?.name ?? "",
+                    })}
+                    value={subcatNewName()}
+                    onFocus={() => {
+                      if (inTauri) void setPopupSearchFocus(true);
+                    }}
+                    onBlur={syncPopupInputFocusOnBlur}
+                    onInput={(e) => setSubcatNewName(e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void createPopupSubcategory();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    class="btn xs primary"
+                    data-testid="popup-subcat-save-btn"
+                    onClick={() => void createPopupSubcategory()}
+                  >
+                    {t("common.save")}
+                  </button>
+                </div>
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={subcatTreeOpen()}>
+            <div class="popup-tree-popover" data-testid="popup-subcat-tree-popover">
+              <For each={flattenFolderTree(categories())}>
+                {({ folder, depth }) => (
+                  <button
+                    type="button"
+                    class={`popup-tree-row ${folder.id === activeCatId() ? "active" : ""}`}
+                    data-testid={`popup-tree-node-${folder.id}`}
+                    style={{ "padding-left": `${8 + depth * 14}px` }}
+                    onClick={() => {
+                      setActiveCatId(folder.id);
+                      setSelectedIdx(0);
+                      setSubcatTreeOpen(false);
+                    }}
+                  >
+                    <span>
+                      {depth > 0 ? "↳ " : ""}
+                      {folder.name}
+                    </span>
+                    <span class="popup-subcat-count">{countNotesRecursive(folder.id)}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
 
           <Show when={quickSession()}>
             {(qs) => (
@@ -4546,6 +5311,59 @@ export function MiniPopup() {
 
         <div class="popup-body" ref={popupBodyRef} tabIndex={-1} style={{ outline: "none" }}>
           <ShortcutHelpCard open={kbdHelpOpen()} onClose={() => setKbdHelpOpen(false)} />
+          <Show when={dropShelfItems().length > 0}>
+            <div
+              data-testid="popup-drop-shelf"
+              style={{
+                display: "flex",
+                gap: "4px",
+                "flex-wrap": "wrap",
+                "margin-bottom": "6px",
+              }}
+            >
+              <For each={dropShelfItems()}>
+                {(item) => (
+                  <button
+                    type="button"
+                    class="btn xs"
+                    data-testid={`popup-drop-item-${item.id}`}
+                    onClick={() => void pasteIntoTarget(item.text, false)}
+                  >
+                    <SfIcon name="file" size={11} />
+                    <span>{item.label}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+          <Show when={liveCalcMatch()}>
+            {(cm) => (
+              <div
+                class="popup-quick-card"
+                data-testid="popup-calc-pill"
+                style={{
+                  "margin-bottom": "6px",
+                  display: "flex",
+                  "flex-direction": "row",
+                  "align-items": "center",
+                  "justify-content": "space-between",
+                  gap: "8px",
+                }}
+              >
+                <span class="mono" style={{ "font-size": "11.5px", "font-weight": "700" }}>
+                  {t("popup.calcResultLabel", { expr: cm().expr, val: cm().val })}
+                </span>
+                <button
+                  type="button"
+                  class="btn xs primary"
+                  data-testid="popup-calc-paste-btn"
+                  onClick={() => void pasteIntoTarget(cm().val, false)}
+                >
+                  {t("popup.oneTimeEditPasteBtn")}
+                </button>
+              </div>
+            )}
+          </Show>
           <Show when={ctxBindSuggestion()}>
             {(sug) => (
               <div
@@ -4896,6 +5714,7 @@ export function MiniPopup() {
                     [t("popup.tplChipDate"), "{{tarih}}"],
                     [t("popup.tplChipTime"), "{{saat}}"],
                     [t("popup.tplChipClip"), "{{pano}}"],
+                    [t("popup.tplChipCounter"), "{{sayac:0001}}"],
                   ] as const
                 ).map(([lbl, tok]) => (
                   <button
@@ -5915,6 +6734,24 @@ export function MiniPopup() {
                                           <button
                                             type="button"
                                             class="p-clip-action-btn"
+                                            data-testid={`popup-clip-table-tab-fill-${c.id}`}
+                                            onClick={(ev) => {
+                                              ev.stopPropagation();
+                                              const cells = parseTableCellsForTabFill(
+                                                c.tableTsv ?? c.tableMarkdown ?? "",
+                                              );
+                                              if (cells.length > 0) {
+                                                void queueRunSmartFormFill(cells.join("\n"))
+                                                  .then(() => maybeHideAfterAction())
+                                                  .catch((err) => toast(formatIpcError(err)));
+                                              }
+                                            }}
+                                          >
+                                            {t("popup.tableTabFillBtn")}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            class="p-clip-action-btn"
                                             onClick={(ev) => {
                                               ev.stopPropagation();
                                               void pasteIntoTarget(
@@ -6240,6 +7077,18 @@ export function MiniPopup() {
                             }
                             onSaveOcrAsNote={(payload) => void savePopupClipOcrAsNote(c, payload)}
                           />
+                          <Show when={c.type === "image" && !c.isLocked}>
+                            <button
+                              type="button"
+                              class="btn xs"
+                              data-testid={`popup-clip-ocr-paste-${c.id}`}
+                              style={{ "margin-top": "4px" }}
+                              onClick={() => void pastePopupClipOcrText(c)}
+                            >
+                              <SfIcon name="ocr" size={11} />
+                              <span>{t("popup.ocrPasteBtn")}</span>
+                            </button>
+                          </Show>
                           {c.type !== "image" &&
                             c.type !== "files" &&
                             renderClipSmartStrip(
@@ -6410,6 +7259,8 @@ export function MiniPopup() {
                   <article
                     data-note-id={n.id}
                     draggable={!noteLocked()}
+                    onMouseEnter={() => scheduleHoverPreview(n)}
+                    onMouseLeave={() => clearHoverPreview()}
                     onDragStart={(ev) => {
                       if (noteLocked()) {
                         ev.preventDefault();
@@ -6554,6 +7405,30 @@ export function MiniPopup() {
           </Show>
         </div>
 
+        <Show when={alwaysPlainPaste() || serialPaste()}>
+          <div
+            data-testid="popup-mode-status-bar"
+            style={{
+              display: "flex",
+              gap: "6px",
+              "align-items": "center",
+              padding: "3px 12px",
+              "font-size": "10.5px",
+              "font-weight": "600",
+              color: "var(--accent)",
+              "border-top": "1px solid var(--border-subtle)",
+              background: "var(--bg-subtle)",
+            }}
+          >
+            <Show when={alwaysPlainPaste()}>
+              <span>• {t("popup.modePlainActive")}</span>
+            </Show>
+            <Show when={serialPaste()}>
+              <span>• {t("popup.modeSerialActive")}</span>
+            </Show>
+          </div>
+        </Show>
+
         <div class="popup-footer-hint">
           <span>{t("popup.footerHints")}</span>
           <div style={{ display: "flex", "align-items": "center", gap: "4px" }}>
@@ -6561,9 +7436,9 @@ export function MiniPopup() {
               {(["sm", "md", "lg"] as const).map((sz) => (
                 <button
                   type="button"
-                  class={`popup-size-btn ${popupSize() === sz ? "active" : ""}`}
+                  class={`popup-size-btn ${!hasCustomSize() && popupSize() === sz ? "active" : ""}`}
                   data-testid={`popup-size-${sz}`}
-                  aria-pressed={popupSize() === sz}
+                  aria-pressed={!hasCustomSize() && popupSize() === sz}
                   onClick={() => void handlePopupResize(sz)}
                 >
                   {sz === "sm" ? "S" : sz === "md" ? "M" : "L"}
@@ -6683,6 +7558,43 @@ export function MiniPopup() {
               >
                 <span>{t("popup.saveAsNoteCtx")}</span>
               </button>
+              <button
+                type="button"
+                data-testid="popup-ctx-clip-append-note"
+                class="ctx-item"
+                onClick={async () => {
+                  setClipCtxMenu(null);
+                  const full = await resolveFullClipContent(c, {
+                    onRequireVaultUnlock: () => toast(t("clip.peekVaultLocked")),
+                    onError: (msg) => toast(msg),
+                  });
+                  if (full === null) return;
+                  setAppendClipDraft({
+                    content: full,
+                    isSensitive: c.sensitivity !== "normal" || Boolean(c.isLocked),
+                  });
+                }}
+              >
+                <span>{t("ctx.appendToNote")}</span>
+              </button>
+              <Show when={!c.isLocked && c.type !== "image" && c.type !== "files"}>
+                <button
+                  type="button"
+                  data-testid="popup-ctx-clip-edit-once"
+                  class="ctx-item"
+                  onClick={async () => {
+                    setClipCtxMenu(null);
+                    const full = await resolveFullClipContent(c, {
+                      onRequireVaultUnlock: () => toast(t("clip.peekVaultLocked")),
+                      onError: (msg) => toast(msg),
+                    });
+                    if (full === null) return;
+                    openOneTimeEditModal(full, c.sensitivity !== "normal" || Boolean(c.isLocked));
+                  }}
+                >
+                  <span>{t("popup.oneTimeEditCtx")}</span>
+                </button>
+              </Show>
               <div class="ctx-sep" />
               <div class="ctx-label">{t("popup.transformSubmenu")}</div>
               {(
@@ -6963,6 +7875,45 @@ export function MiniPopup() {
                 >
                   <span>{t("popup.noteCtxDuplicate")}</span>
                 </button>
+                <button
+                  type="button"
+                  class="ctx-item"
+                  data-testid="popup-ctx-note-edit-once"
+                  onClick={() => {
+                    setNoteCtxMenu(null);
+                    const joined = n.blocks
+                      .filter((b) => canReadPopBlock(n, b))
+                      .map((b) => b.value)
+                      .join("\n");
+                    openOneTimeEditModal(
+                      joined,
+                      n.blocks.some((b) => b.locked || b.type === "secret"),
+                    );
+                  }}
+                >
+                  <span>{t("popup.oneTimeEditCtx")}</span>
+                </button>
+                <div class="ctx-sep" />
+                {[0, 1, 2].map((slot) => {
+                  const isAssigned = () => quickSlotNoteIds()[slot] === n.id;
+                  return (
+                    <button
+                      type="button"
+                      class="ctx-item"
+                      data-testid={`popup-ctx-note-slot-${slot}`}
+                      onClick={() => {
+                        setNoteCtxMenu(null);
+                        void assignNoteQuickSlot(slot, n);
+                      }}
+                    >
+                      <span>
+                        {isAssigned()
+                          ? t("popup.noteCtxQuickSlotClear", { slot: String(slot + 1) })
+                          : t("popup.noteCtxQuickSlot", { slot: String(slot + 1) })}
+                      </span>
+                    </button>
+                  );
+                })}
               </Show>
               <button
                 type="button"
@@ -7089,6 +8040,171 @@ export function MiniPopup() {
         <span>{t("popup.kbdHintLeft")}</span>
         <span>{t("popup.kbdHintRight")}</span>
       </div>
+
+      <Show when={oneTimeEditDraft()}>
+        {(draft) => (
+          <div class="modal-backdrop" data-testid="popup-one-time-edit-modal">
+            <div
+              class="modal-card"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t("popup.oneTimeEditTitle")}
+              style={{ "max-width": "340px", width: "92%" }}
+            >
+              <div class="modal-head">
+                <div class="modal-title">{t("popup.oneTimeEditTitle")}</div>
+                <button
+                  type="button"
+                  class="icon-btn"
+                  onClick={() => setOneTimeEditDraft(null)}
+                  aria-label={t("common.close")}
+                >
+                  <SfIcon name="closeX" size={13} />
+                </button>
+              </div>
+              <textarea
+                data-testid="popup-one-time-edit-input"
+                class="textarea mono"
+                rows={4}
+                value={draft().text}
+                onFocus={() => {
+                  if (inTauri) void setPopupSearchFocus(true);
+                }}
+                onBlur={syncPopupInputFocusOnBlur}
+                onInput={(e) =>
+                  setOneTimeEditDraft({
+                    text: e.currentTarget.value,
+                    isSensitive: draft().isSensitive,
+                  })
+                }
+              />
+              <div class="modal-footer">
+                <button
+                  type="button"
+                  class="btn sm primary"
+                  data-testid="popup-one-time-edit-paste"
+                  onClick={() => {
+                    const cur = oneTimeEditDraft();
+                    setOneTimeEditDraft(null);
+                    syncPopupInputFocusOnBlur();
+                    if (cur) void pasteIntoTarget(cur.text, cur.isSensitive);
+                  }}
+                >
+                  {t("popup.oneTimeEditPasteBtn")}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Show>
+
+      <Show when={appendClipDraft()}>
+        <div class="modal-backdrop" data-testid="popup-append-note-modal">
+          <div
+            class="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("popup.appendToNoteTitle")}
+            style={{ "max-width": "320px", width: "90%" }}
+          >
+            <div class="modal-head">
+              <div class="modal-title">{t("popup.appendToNoteTitle")}</div>
+              <button
+                type="button"
+                class="icon-btn"
+                onClick={() => setAppendClipDraft(null)}
+                aria-label={t("common.close")}
+              >
+                <SfIcon name="closeX" size={13} />
+              </button>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                "flex-direction": "column",
+                gap: "6px",
+                "max-height": "220px",
+                "overflow-y": "auto",
+              }}
+            >
+              <Show
+                when={notes().some((n) => !isPopNoteLocked(n))}
+                fallback={
+                  <div class="muted" style={{ "font-size": "12px", padding: "8px 0" }}>
+                    {t("popup.appendToNoteEmpty")}
+                  </div>
+                }
+              >
+                <For each={notes().filter((n) => !isPopNoteLocked(n))}>
+                  {(targetNote) => (
+                    <button
+                      type="button"
+                      class="btn sm"
+                      data-testid={`popup-append-target-${targetNote.id}`}
+                      style={{ "justify-content": "flex-start", "text-align": "left" }}
+                      onClick={() => void appendClipToExistingNote(targetNote)}
+                    >
+                      <SfIcon name="note" size={12} />
+                      <span
+                        style={{
+                          overflow: "hidden",
+                          "text-overflow": "ellipsis",
+                          "white-space": "nowrap",
+                        }}
+                      >
+                        {targetNote.title}
+                      </span>
+                    </button>
+                  )}
+                </For>
+              </Show>
+            </div>
+          </div>
+        </div>
+      </Show>
+
+      <Show when={hoverPreview()}>
+        {(hp) => (
+          <div class="popup-hover-preview" data-testid="popup-hover-preview" role="tooltip">
+            <Show when={hp().title}>
+              <div class="popup-hover-preview-title">{hp().title}</div>
+            </Show>
+            <div class="popup-hover-preview-body">{hp().body}</div>
+          </div>
+        )}
+      </Show>
+
+      <Show when={resizingSize()}>
+        {(rs) => (
+          <div class="popup-resize-hud" data-testid="popup-resize-hud">
+            {rs().w} × {rs().h}
+          </div>
+        )}
+      </Show>
+
+      <div
+        class="popup-resize-bottom"
+        data-testid="popup-resize-bottom"
+        aria-hidden="true"
+        onPointerDown={(ev) => startPopupResizeDrag(ev, "y")}
+        onDblClick={() => void handlePopupResize("md")}
+      >
+        <span class="popup-resize-pill" aria-hidden="true" />
+      </div>
+      <div
+        class="popup-resize-right"
+        data-testid="popup-resize-right"
+        aria-hidden="true"
+        onPointerDown={(ev) => startPopupResizeDrag(ev, "x")}
+        onDblClick={() => void handlePopupResize("md")}
+      />
+      <div
+        class="popup-resize-corner"
+        data-testid="popup-resize-corner"
+        aria-hidden="true"
+        onPointerDown={(ev) => startPopupResizeDrag(ev, "xy")}
+        onDblClick={() => void handlePopupResize("md")}
+      />
 
       <Show when={toastMsg()}>
         <div class="toast-host" style={{ left: "12px", right: "12px", bottom: "12px" }}>

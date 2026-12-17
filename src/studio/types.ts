@@ -14,6 +14,7 @@ export interface UiCategory {
   name: string;
   tone: ToneKind;
   locked: boolean;
+  parentId?: string | null;
 }
 
 export interface UiBlock {

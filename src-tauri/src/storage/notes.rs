@@ -285,12 +285,41 @@ impl StorageEngine {
         color: Option<&str>,
         icon: Option<&str>,
     ) -> PanomResult<String> {
+        self.create_folder_with_parent(name, is_locked, color, icon, None)
+    }
+
+    pub fn create_folder_with_parent(
+        &self,
+        name: &str,
+        is_locked: bool,
+        color: Option<&str>,
+        icon: Option<&str>,
+        parent_id: Option<&str>,
+    ) -> PanomResult<String> {
         let mut guard = self
             .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if is_locked && guard.vault_dek.is_none() {
             return Err(PanomError::VaultLocked);
+        }
+        let clean_parent = parent_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+        if let Some(ref pid) = clean_parent {
+            let exists: Option<i64> = guard
+                .conn
+                .query_row(
+                    "SELECT 1 FROM folders WHERE id = ?1 AND deleted_at IS NULL",
+                    params![pid],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| PanomError::Database(format!("Üst klasör kontrol hatası: {e}")))?;
+            if exists.is_none() {
+                return Err(PanomError::Database("Üst klasör bulunamadı".to_owned()));
+            }
         }
         let clean_color = sanitize_folder_color(color);
         let clean_icon = icon
@@ -311,9 +340,9 @@ impl StorageEngine {
         guard
             .conn
             .execute(
-                "INSERT INTO folders (id, name_nonce, name_ciphertext, icon, color, sort_order, is_locked, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?7)",
-                params![id, nonce, ct, clean_icon, clean_color, i64::from(is_locked), now],
+                "INSERT INTO folders (id, name_nonce, name_ciphertext, icon, color, sort_order, is_locked, parent_id, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, ?8)",
+                params![id, nonce, ct, clean_icon, clean_color, i64::from(is_locked), clean_parent, now],
             )
             .map_err(|e| PanomError::Database(format!("Klasör oluşturma hatası: {e}")))?;
         drop(guard);
@@ -331,7 +360,7 @@ impl StorageEngine {
             let mut stmt = guard
                 .conn
                 .prepare(
-                    "SELECT id, name_nonce, name_ciphertext, sort_order, is_locked, created_at, updated_at, profile_id, color, icon
+                    "SELECT id, name_nonce, name_ciphertext, sort_order, is_locked, created_at, updated_at, profile_id, color, icon, parent_id
                      FROM folders
                      WHERE deleted_at IS NULL
                      ORDER BY sort_order ASC, created_at ASC",
@@ -350,6 +379,7 @@ impl StorageEngine {
                         r.get::<_, Option<String>>(7).unwrap_or(None),
                         r.get::<_, Option<String>>(8).unwrap_or(None),
                         r.get::<_, Option<String>>(9).unwrap_or(None),
+                        r.get::<_, Option<String>>(10).unwrap_or(None),
                     ))
                 })
                 .map_err(|e| PanomError::Database(format!("Klasör satır hatası: {e}")))?;
@@ -361,7 +391,7 @@ impl StorageEngine {
         }
 
         let mut out = Vec::with_capacity(rows.len());
-        for (id, nonce, ct, sort_order, is_locked, created_at, updated_at, profile_id, color, icon) in rows {
+        for (id, nonce, ct, sort_order, is_locked, created_at, updated_at, profile_id, color, icon, parent_id) in rows {
             let name = if is_locked {
                 if let Some(vk) = guard.vault_dek.as_ref() {
                     let aad = format!("panom-v1|folders|{id}|name|vault_dek");
@@ -380,6 +410,7 @@ impl StorageEngine {
                 name,
                 sort_order,
                 is_locked,
+                parent_id,
                 profile_id,
                 color,
                 icon,
@@ -449,10 +480,32 @@ impl StorageEngine {
         let mut search_docs: Vec<(String, SearchDocScope, SearchDocKind, String)> = Vec::new();
         let mut removed_search_ids: Vec<String> = Vec::new();
 
+        let parent_of_deleted: Option<String> = guard
+            .conn
+            .query_row(
+                "SELECT parent_id FROM folders WHERE id = ?1 AND deleted_at IS NULL",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .flatten();
+
         let tx = guard
             .conn
             .transaction()
             .map_err(|e| PanomError::Database(format!("Klasör silme transaction hatası: {e}")))?;
+
+        let promoted_parent = target_folder
+            .as_ref()
+            .map(|(tid, _)| tid.as_str())
+            .or(parent_of_deleted.as_deref());
+        tx.execute(
+            "UPDATE folders SET parent_id = ?1, updated_at = ?2 WHERE parent_id = ?3 AND deleted_at IS NULL",
+            params![promoted_parent, now, id],
+        )
+        .map_err(|e| PanomError::Database(format!("Alt klasör taşıma hatası: {e}")))?;
 
         let affected = apply_folder_delete_tx(
             &tx,
