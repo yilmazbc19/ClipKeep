@@ -6,7 +6,7 @@ use crate::error::{PanomError, PanomResult};
 use crate::{AppState, windows_mgr};
 
 const GITHUB_LATEST_API: &str = "https://api.github.com/repos/yilmazbc19/ClipKeep/releases/latest";
-const CHECK_COOLDOWN_MS: i64 = 30 * 60 * 1000;
+const CHECK_COOLDOWN_MS: i64 = 2 * 60 * 1000;
 
 static LAST_CHECK_MS: AtomicI64 = AtomicI64::new(0);
 static UPDATE_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
@@ -371,7 +371,9 @@ fn launch_self_update(
               timeout /t 1 /nobreak >NUL\r\n\
               goto waitloop\r\n\
             )\r\n\
-            \"{setup}\" /S\r\n\
+            timeout /t 1 /nobreak >NUL\r\n\
+            start /wait \"\" \"{setup}\" /S\r\n\
+            timeout /t 1 /nobreak >NUL\r\n\
             start \"\" \"{exe}\" {flag}\r\n",
             pid = pid,
             setup = setup_path.display(),
