@@ -152,7 +152,7 @@ import {
   type UiNote,
 } from "./types";
 
-export type SettingsTab = "general" | "shortcuts" | "snippets" | "security" | "backup";
+export type SettingsTab = "general" | "shortcuts" | "snippets" | "security" | "backup" | "sync";
 
 export type PendingTransition =
   | { kind: "note"; noteId: string }

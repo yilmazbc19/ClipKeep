@@ -62,6 +62,7 @@ import { COLOR_PALETTES, type ColorPaletteId, type ThemeMode } from "../lib/them
 import { MigrationBackupSettings } from "./MigrationBackupSettings";
 import { ShortcutsAdvancedSettings } from "./ShortcutsAdvancedSettings";
 import { type SettingsTab, useStudio } from "./StudioContext";
+import { SyncSettingsTab } from "./SyncSettingsTab";
 
 const FORBIDDEN_CTRL_KEYS = new Set(["C", "V", "X", "A", "Z", "S"]);
 
@@ -111,10 +112,13 @@ const TABS: Array<{ id: SettingsTab; labelKey: TranslationKey; icon: string }> =
   { id: "snippets", labelKey: "settings.tabSnippets", icon: "bolt" },
   { id: "security", labelKey: "settings.tabSecurity", icon: "lock" },
   { id: "backup", labelKey: "settings.tabBackup", icon: "download" },
+  { id: "sync", labelKey: "settings.tabSync", icon: "phone" },
 ];
 
 export function SettingsDialog() {
   const s = useStudio();
+  const [settingsSearch, setSettingsSearch] = createSignal("");
+  let settingsContentEl: HTMLDivElement | undefined;
 
   const [hkMod, setHkMod] = createSignal<"alt" | "ctrl" | "alt+shift" | "ctrl+shift">("alt");
   const [hkKey, setHkKey] = createSignal("V");
@@ -254,6 +258,41 @@ export function SettingsDialog() {
   };
 
   createEffect(() => {
+    const q = settingsSearch().trim().toLowerCase();
+    void s.settingsTab();
+    void s.settingsOpen();
+    queueMicrotask(() => {
+      const root = settingsContentEl;
+      if (!root) return;
+      const rows = root.querySelectorAll<HTMLElement>(".setting-row, .setting-stack");
+      for (const row of rows) {
+        if (!q) {
+          row.style.display = "";
+        } else {
+          const text = (row.textContent || "").toLowerCase();
+          row.style.display = text.includes(q) ? "" : "none";
+        }
+      }
+      const groups = root.querySelectorAll<HTMLElement>(".settings-group");
+      for (const group of groups) {
+        const items = group.querySelectorAll<HTMLElement>(".setting-row, .setting-stack");
+        if (!q || items.length === 0) {
+          group.style.display = "";
+          if (group.previousElementSibling?.classList.contains("settings-group-title")) {
+            (group.previousElementSibling as HTMLElement).style.display = "";
+          }
+        } else {
+          const anyVisible = Array.from(items).some((el) => el.style.display !== "none");
+          group.style.display = anyVisible ? "" : "none";
+          if (group.previousElementSibling?.classList.contains("settings-group-title")) {
+            (group.previousElementSibling as HTMLElement).style.display = anyVisible ? "" : "none";
+          }
+        }
+      }
+    });
+  });
+
+  createEffect(() => {
     const hk = s.popupHotkey();
     setHkMod(
       hk.ctrl && hk.shift
@@ -370,6 +409,17 @@ export function SettingsDialog() {
 
           <div class="settings-shell">
             <nav class="settings-nav" aria-label={t("settings.navAria")}>
+              <div style={{ padding: "0 4px 8px" }}>
+                <input
+                  type="search"
+                  class="input"
+                  style={{ width: "100%", "font-size": "12px", padding: "5px 8px" }}
+                  placeholder={t("settings.searchPlaceholder")}
+                  aria-label={t("settings.searchPlaceholder")}
+                  value={settingsSearch()}
+                  onInput={(e) => setSettingsSearch(e.currentTarget.value)}
+                />
+              </div>
               <For each={TABS}>
                 {(tab) => (
                   <button
@@ -384,7 +434,7 @@ export function SettingsDialog() {
               </For>
             </nav>
 
-            <div class="settings-content">
+            <div class="settings-content" ref={settingsContentEl}>
               {/* 1. GENEL & GÖRÜNÜM */}
               <Show when={s.settingsTab() === "general"}>
                 <div>
@@ -960,6 +1010,23 @@ export function SettingsDialog() {
                         >
                           {t("settings.saveApply")}
                         </button>
+                        <span
+                          class="badge"
+                          style={{
+                            "font-size": "11px",
+                            padding: "3px 8px",
+                            background: s.hotkeyRegistered()
+                              ? "rgba(34, 197, 94, 0.16)"
+                              : "rgba(239, 68, 68, 0.16)",
+                            color: s.hotkeyRegistered()
+                              ? "var(--accent-green, #22c55e)"
+                              : "var(--danger, #ef4444)",
+                          }}
+                        >
+                          {s.hotkeyRegistered()
+                            ? t("settings.hotkeyStatusOk")
+                            : t("settings.hotkeyStatusConflict")}
+                        </span>
                       </div>
 
                       <Show when={hkError()}>
@@ -2397,6 +2464,10 @@ export function SettingsDialog() {
                 </div>
 
                 <MigrationBackupSettings />
+              </Show>
+
+              <Show when={s.settingsTab() === "sync"}>
+                <SyncSettingsTab />
               </Show>
             </div>
           </div>

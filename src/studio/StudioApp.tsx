@@ -2,6 +2,7 @@ import { createEffect, For, Match, Show, Switch } from "solid-js";
 import { SfIcon } from "../components/icons/Icons";
 import { t } from "../lib/i18n";
 import { ClipboardView } from "./ClipboardView";
+import { CommandPalette } from "./CommandPalette";
 import { DiffModal } from "./DiffModal";
 import { NoteListPane } from "./NoteListPane";
 import { NoteModals } from "./NoteModals";
@@ -56,6 +57,7 @@ function StudioShellLayout() {
       <SettingsDialog />
       <NoteModals />
       <DiffModal />
+      <CommandPalette />
 
       <div class="toast-host" aria-live="polite">
         <For each={s.toasts()}>

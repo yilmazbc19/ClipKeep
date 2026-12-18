@@ -31,6 +31,7 @@ import {
   tableToJsonAndSql,
   testRegexLocal,
 } from "../lib/panomEngines";
+import { fuzzyMatchScore, parseSearchOperators } from "../lib/smartTextHelpers";
 import { createSecretPeekController } from "../lib/useSecretPeek";
 import { useStudio } from "./StudioContext";
 import { getClipSemanticBadge, mapClipSummaryToUiClip, type UiClip } from "./types";
@@ -48,6 +49,7 @@ export function ClipboardView() {
   const [kindFilter, setKindFilter] = createSignal<
     "all" | "pinned" | "finance" | "files" | "url" | "image"
   >("all");
+  const [sourceAppFilter, setSourceAppFilter] = createSignal("");
   const [bulkMode, setBulkMode] = createSignal(false);
   const [bulkIds, setBulkIds] = createSignal<string[]>([]);
   const [clearOpen, setClearOpen] = createSignal(false);
@@ -181,20 +183,43 @@ export function ClipboardView() {
     }, 250);
   });
 
+  const uniqueSourceApps = createMemo(() => {
+    const set = new Set<string>();
+    for (const c of s.clips()) {
+      const app = (c.sourceApp || "").trim();
+      if (app) set.add(app);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  });
+
   const visibleClips = createMemo(() => {
     const remote = archiveResults();
-    const q = filterQ().trim().toLowerCase();
+    const parsed = parseSearchOperators(filterQ());
+    const q = parsed.text;
     const kf = kindFilter();
-    const base = remote && q.length > 0 ? remote : s.clips();
+    const appFilt = sourceAppFilter().trim().toLowerCase();
+    const base =
+      remote && filterQ().trim().length > 0 && !parsed.app && !parsed.type && !parsed.pinnedOnly
+        ? remote
+        : s.clips();
     return base.filter((c) => {
       if (kf === "pinned" && !c.pinned) return false;
       if (kf === "finance" && !isFinanceOrIdentityClip(c)) return false;
       if (kf === "files" && c.type !== "files") return false;
       if (kf === "url" && c.type !== "url" && !/^https?:\/\//i.test(c.content)) return false;
       if (kf === "image" && c.type !== "image" && c.type !== "image_ocr") return false;
-      if (remote && q.length > 0) return true;
+      if (appFilt && c.sourceApp.toLowerCase() !== appFilt) return false;
+      if (parsed.app && !c.sourceApp.toLowerCase().includes(parsed.app)) return false;
+      if (
+        parsed.type &&
+        c.type.toLowerCase() !== parsed.type &&
+        !(parsed.type === "iban" && isFinanceOrIdentityClip(c))
+      )
+        return false;
+      if (parsed.pinnedOnly && !c.pinned) return false;
+      if (remote && q.length > 0 && !parsed.app && !parsed.type && !parsed.pinnedOnly) return true;
       if (!q) return true;
-      return `${c.title} ${c.content} ${c.sourceApp}`.toLowerCase().includes(q);
+      return fuzzyMatchScore(q, `${c.title} ${c.content} ${c.sourceApp}`) > 0;
     });
   });
 
@@ -246,6 +271,18 @@ export function ClipboardView() {
 
         <div class="toolbar-group">
           <div class="studio-filter-strip">
+            <Show when={uniqueSourceApps().length > 1}>
+              <select
+                class="select"
+                style={{ "font-size": "11px", padding: "2px 6px", "max-width": "130px" }}
+                aria-label={t("clip.sourceAppFilterAria")}
+                value={sourceAppFilter()}
+                onChange={(e) => setSourceAppFilter(e.currentTarget.value)}
+              >
+                <option value="">{t("clip.allAppsOption")}</option>
+                <For each={uniqueSourceApps()}>{(app) => <option value={app}>{app}</option>}</For>
+              </select>
+            </Show>
             {(
               [
                 ["all", t("clip.filterAll")],

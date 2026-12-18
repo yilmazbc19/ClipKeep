@@ -349,6 +349,25 @@ export function ImageRedactModal(props: ImageRedactModalProps) {
               <span>{t("redact.copyAfterSave")}</span>
             </label>
             <div style={{ display: "flex", gap: "8px" }}>
+              <Show when={imgSrc()}>
+                <button
+                  type="button"
+                  class="btn sm"
+                  onClick={() => {
+                    const src = imgSrc();
+                    if (!src) return;
+                    const a = document.createElement("a");
+                    a.href = src;
+                    a.download = `clipkeep-${props.clipId ?? "image"}.png`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    props.onToast?.(t("redact.savedPngToast"));
+                  }}
+                >
+                  {t("redact.savePngBtn")}
+                </button>
+              </Show>
               <button type="button" class="btn sm" onClick={props.onClose}>
                 {t("common.cancel")}
               </button>

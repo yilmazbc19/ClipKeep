@@ -425,6 +425,17 @@ export function NoteListPane() {
                 class="ctx-item"
                 onClick={() => {
                   setNoteMenu(null);
+                  void s.duplicateNote(note);
+                }}
+              >
+                <SfIcon name="plus" size={13} />
+                <span>{t("list.duplicateNote")}</span>
+              </button>
+              <button
+                type="button"
+                class="ctx-item"
+                onClick={() => {
+                  setNoteMenu(null);
                   void s.toggleNotePin(note.id);
                 }}
               >

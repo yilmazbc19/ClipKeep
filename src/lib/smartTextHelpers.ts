@@ -45,8 +45,61 @@ export function extractTextEntities(text: string): ExtractedEntity[] {
 }
 
 /**
+ * Folds Turkish-specific characters (ş, ğ, ü, ö, ç, ı, İ) to ASCII equivalents
+ * so keyboard-layout or diacritic differences never block search results.
+ */
+export function foldTurkishChars(input: string): string {
+  return input
+    .replace(/İ/g, "i")
+    .replace(/I/g, "i")
+    .replace(/ı/g, "i")
+    .replace(/ş/gi, "s")
+    .replace(/ğ/gi, "g")
+    .replace(/ü/gi, "u")
+    .replace(/ö/gi, "o")
+    .replace(/ç/gi, "c")
+    .toLowerCase()
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+export interface ParsedSearchQuery {
+  text: string;
+  app?: string;
+  type?: string;
+  pinnedOnly?: boolean;
+  todayOnly?: boolean;
+}
+
+/**
+ * Extracts structured search operators (`app:chrome`, `type:iban`, `pinned:true`, `date:today`)
+ * from a search string and returns the remaining free-text query.
+ */
+export function parseSearchOperators(raw: string): ParsedSearchQuery {
+  const tokens = raw.trim().split(/\s+/).filter(Boolean);
+  const rest: string[] = [];
+  const out: ParsedSearchQuery = { text: "" };
+  for (const tok of tokens) {
+    const low = tok.toLowerCase();
+    if (low.startsWith("app:") && tok.length > 4) {
+      out.app = tok.slice(4).toLowerCase();
+    } else if (low.startsWith("type:") && tok.length > 5) {
+      out.type = tok.slice(5).toLowerCase();
+    } else if (low === "pinned:true" || low === "pinned:1" || low === "pin:true") {
+      out.pinnedOnly = true;
+    } else if (low === "date:today" || low === "today:true") {
+      out.todayOnly = true;
+    } else {
+      rest.push(tok);
+    }
+  }
+  out.text = rest.join(" ");
+  return out;
+}
+
+/**
  * Computes a fuzzy match score (> 0 if matched, 0 if not):
  * - Exact substring gets highest score (100+)
+ * - Turkish-folded substring matches with high score (90+)
  * - Subsequence or small typo (edit distance <= 2 on words >= 4 chars) still matches.
  */
 export function fuzzyMatchScore(query: string, target: string): number {
@@ -60,27 +113,34 @@ export function fuzzyMatchScore(query: string, target: string): number {
     return 120 - Math.min(subIdx, 40);
   }
 
+  const qFold = foldTurkishChars(q);
+  const tFold = foldTurkishChars(t);
+  const foldIdx = tFold.indexOf(qFold);
+  if (foldIdx >= 0) {
+    return 105 - Math.min(foldIdx, 40);
+  }
+
   // Ordered subsequence match (e.g. "ghub" -> "GitHub")
   let qi = 0;
   let gaps = 0;
-  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
-    if (t[ti] === q[qi]) {
+  for (let ti = 0; ti < tFold.length && qi < qFold.length; ti++) {
+    if (tFold[ti] === qFold[qi]) {
       qi++;
     } else if (qi > 0) {
       gaps++;
     }
   }
-  if (qi === q.length && gaps <= q.length * 3) {
+  if (qi === qFold.length && gaps <= qFold.length * 3) {
     return Math.max(20, 70 - gaps * 3);
   }
 
   // Typo tolerance (Levenshtein <= 2) against individual words in target
-  if (q.length >= 4) {
-    const words = t.split(/[\s.,;:!?/_-]+/).filter((w) => w.length >= 3);
-    const maxDist = q.length >= 6 ? 2 : 1;
+  if (qFold.length >= 4) {
+    const words = tFold.split(/[\s.,;:!?/_-]+/).filter((w) => w.length >= 3);
+    const maxDist = qFold.length >= 6 ? 2 : 1;
     for (const w of words) {
-      if (Math.abs(w.length - q.length) > maxDist) continue;
-      if (boundedEditDistance(q, w, maxDist) <= maxDist) {
+      if (Math.abs(w.length - qFold.length) > maxDist) continue;
+      if (boundedEditDistance(qFold, w, maxDist) <= maxDist) {
         return 45;
       }
     }

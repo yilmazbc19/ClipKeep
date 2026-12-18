@@ -247,6 +247,7 @@ export function MiniPopup() {
     "all" | "pinned" | "finance" | "files" | "url" | "image" | "code" | "numbers" | "totp"
   >("all");
   const [kbdHelpOpen, setKbdHelpOpen] = createSignal(false);
+  const [altKeyTips, setAltKeyTips] = createSignal(false);
   const [ctxBindSuggestion, setCtxBindSuggestion] = createSignal<{
     ctxKey: string;
     note: PopNote;
@@ -2085,15 +2086,41 @@ export function MiniPopup() {
       if (document.hidden) peekCtrl.clearAll();
     };
     const onWindowBlur = () => {
+      setAltKeyTips(false);
       peekCtrl.clearAll();
+    };
+    let altTipTimer: ReturnType<typeof setTimeout> | undefined;
+    const onAltKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Alt" && !ev.ctrlKey && !ev.shiftKey && !ev.metaKey && !ev.repeat) {
+        if (altTipTimer) clearTimeout(altTipTimer);
+        altTipTimer = setTimeout(() => setAltKeyTips(true), 350);
+      } else if (ev.key !== "Alt") {
+        if (altTipTimer) {
+          clearTimeout(altTipTimer);
+          altTipTimer = undefined;
+        }
+        if (altKeyTips()) setAltKeyTips(false);
+      }
+    };
+    const onAltKeyUp = (ev: KeyboardEvent) => {
+      if (ev.key === "Alt") {
+        if (altTipTimer) {
+          clearTimeout(altTipTimer);
+          altTipTimer = undefined;
+        }
+        setAltKeyTips(false);
+      }
     };
 
     window.addEventListener("storage", onStorage);
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onAltKeyDown);
+    window.addEventListener("keyup", onAltKeyUp);
     window.addEventListener("blur", onWindowBlur);
     document.addEventListener("visibilitychange", onVisibility);
     document.addEventListener("pointerdown", onPointerDown);
     onCleanup(() => {
+      if (altTipTimer) clearTimeout(altTipTimer);
       clearUipiBanner();
       peekCtrl.clearAll();
       clearPeekedBlocks();
@@ -2104,6 +2131,8 @@ export function MiniPopup() {
       clearInterval(totpTimer);
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onAltKeyDown);
+      window.removeEventListener("keyup", onAltKeyUp);
       window.removeEventListener("blur", onWindowBlur);
       document.removeEventListener("visibilitychange", onVisibility);
       document.removeEventListener("pointerdown", onPointerDown);
@@ -8283,6 +8312,48 @@ export function MiniPopup() {
         onPointerDown={(ev) => startPopupResizeDrag(ev, "xy")}
         onDblClick={() => void handlePopupResize("md")}
       />
+
+      <Show when={altKeyTips()}>
+        <div
+          class="popup-keytips-bar"
+          data-testid="popup-keytips-bar"
+          style={{
+            position: "fixed",
+            left: "10px",
+            right: "10px",
+            bottom: "10px",
+            padding: "6px 10px",
+            "border-radius": "8px",
+            background: "var(--bg-elevated, rgba(15, 23, 42, 0.94))",
+            border: "1px solid var(--border-subtle, rgba(255,255,255,0.14))",
+            "font-size": "11px",
+            display: "flex",
+            "flex-wrap": "wrap",
+            gap: "8px",
+            "z-index": "90",
+            "pointer-events": "none",
+          }}
+        >
+          <span>
+            <strong>1–9</strong> {t("popup.keytipPaste")}
+          </span>
+          <span>
+            <strong>Tab</strong> {t("popup.keytipSwitch")}
+          </span>
+          <span>
+            <strong>F2</strong> {t("common.edit")}
+          </span>
+          <span>
+            <strong>Alt+↵</strong> {t("popup.keytipAll")}
+          </span>
+          <span>
+            <strong>Shift+↵</strong> {t("popup.keytipPlain")}
+          </span>
+          <span>
+            <strong>F1</strong> {t("popup.keytipHelp")}
+          </span>
+        </div>
+      </Show>
 
       <Show when={toastMsg()}>
         <div class="toast-host" style={{ left: "12px", right: "12px", bottom: "12px" }}>

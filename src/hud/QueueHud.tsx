@@ -499,6 +499,23 @@ export function QueueHud() {
             <button
               type="button"
               class="btn xs"
+              disabled={busy() || !currentStep() || Boolean(currentStep()?.isSensitive)}
+              onClick={async () => {
+                const st = currentStep();
+                if (!st?.maskedPreview || st.isSensitive) return;
+                try {
+                  await navigator.clipboard?.writeText(st.maskedPreview);
+                  setErrorMsg("");
+                } catch {
+                  // Ignore clipboard fallback error
+                }
+              }}
+            >
+              {t("hud.copyStepBtn")}
+            </button>
+            <button
+              type="button"
+              class="btn xs"
               disabled={busy()}
               onClick={() => void runQueueAction(() => queueStepSkip())}
             >
