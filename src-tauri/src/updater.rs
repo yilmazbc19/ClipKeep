@@ -1,5 +1,7 @@
+use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 
 use crate::error::{PanomError, PanomResult};
@@ -10,17 +12,22 @@ const CHECK_COOLDOWN_MS: i64 = 2 * 60 * 1000;
 
 static LAST_CHECK_MS: AtomicI64 = AtomicI64::new(0);
 static UPDATE_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+static PENDING_UPDATE: Mutex<Option<PendingUpdateInfo>> = Mutex::new(None);
+static DISMISSED_VERSION: Mutex<Option<String>> = Mutex::new(None);
 
 #[derive(Debug, Clone, serde::Deserialize)]
 struct GithubAsset {
     name: String,
     browser_download_url: String,
+    #[serde(default)]
+    size: u64,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
 struct GithubRelease {
     tag_name: Option<String>,
     html_url: Option<String>,
+    body: Option<String>,
     #[serde(default)]
     assets: Vec<GithubAsset>,
 }
@@ -33,6 +40,30 @@ pub struct AutoUpdateCheckResult {
     pub has_update: bool,
     pub installing: bool,
     pub release_url: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingUpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub release_url: String,
+    pub release_notes: String,
+    pub asset_name: String,
+    pub asset_url: String,
+    pub asset_size_bytes: u64,
+    pub is_portable: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProgressEvent {
+    pub stage: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: u8,
+    pub version: String,
+    pub message: Option<String>,
 }
 
 fn now_epoch_ms() -> i64 {
@@ -71,7 +102,12 @@ pub fn determine_relaunch_flag(popup_visible: bool, studio_visible: bool) -> &'s
     }
 }
 
-fn active_relaunch_flag(app: &tauri::AppHandle) -> &'static str {
+fn resolve_relaunch_flag(app: &tauri::AppHandle, prefer_target: Option<&str>) -> &'static str {
+    match prefer_target {
+        Some("popup") => return "--show-popup",
+        Some("studio") => return "--show-studio",
+        _ => {}
+    }
     let popup_visible = app
         .get_webview_window(windows_mgr::LABEL_POPUP)
         .and_then(|w| w.is_visible().ok())
@@ -85,14 +121,22 @@ fn active_relaunch_flag(app: &tauri::AppHandle) -> &'static str {
 
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
-fn winhttp_get_bytes(url: &str) -> PanomResult<Vec<u8>> {
+fn winhttp_fetch_with_progress<F>(
+    url: &str,
+    accept_header: Option<&str>,
+    dest_file: Option<&Path>,
+    mut on_progress: F,
+) -> PanomResult<Vec<u8>>
+where
+    F: FnMut(u64, u64),
+{
     use windows_sys::Win32::Networking::WinHttp::{
         URL_COMPONENTS, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_FLAG_SECURE,
-        WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS, WinHttpCloseHandle,
-        WinHttpConnect, WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
-        WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
-        WinHttpSetOption, WinHttpSetTimeouts, WINHTTP_QUERY_FLAG_NUMBER,
-        WINHTTP_QUERY_STATUS_CODE,
+        WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS,
+        WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
+        WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest,
+        WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
+        WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
     };
 
     let wide_url: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
@@ -117,7 +161,7 @@ fn winhttp_get_bytes(url: &str) -> PanomResult<Vec<u8>> {
         return Err(PanomError::Config(format!("Geçersiz güncelleme URL'si: {url}")));
     }
 
-    let agent: Vec<u16> = "ClipKeep-Updater/1.0\0".encode_utf16().collect();
+    let agent: Vec<u16> = "ClipKeep-Updater/2.0\0".encode_utf16().collect();
     let session = unsafe {
         WinHttpOpen(
             agent.as_ptr(),
@@ -144,7 +188,8 @@ fn winhttp_get_bytes(url: &str) -> PanomResult<Vec<u8>> {
     let _session_guard = HandleGuard(session);
 
     unsafe {
-        let _ = WinHttpSetTimeouts(session, 5000, 8000, 10000, 30000);
+        // Generous timeouts for large release binaries (120s receive timeout).
+        let _ = WinHttpSetTimeouts(session, 8000, 12000, 15000, 120_000);
     }
 
     let host_len = usize::try_from(comps.dwHostNameLength).unwrap_or(0);
@@ -193,19 +238,16 @@ fn winhttp_get_bytes(url: &str) -> PanomResult<Vec<u8>> {
         );
     }
 
-    let headers: Vec<u16> = "Accept: application/vnd.github+json\r\n\0"
-        .encode_utf16()
-        .collect();
+    let hdr_wide: Option<Vec<u16>> = accept_header.map(|h| {
+        format!("Accept: {h}\r\n\0")
+            .encode_utf16()
+            .collect()
+    });
+    let hdr_ptr = hdr_wide.as_ref().map_or(std::ptr::null(), |v| v.as_ptr());
+    let hdr_len = if hdr_wide.is_some() { u32::MAX } else { 0 };
+
     let sent = unsafe {
-        WinHttpSendRequest(
-            req,
-            headers.as_ptr(),
-            u32::MAX,
-            std::ptr::null(),
-            0,
-            0,
-            0,
-        )
+        WinHttpSendRequest(req, hdr_ptr, hdr_len, std::ptr::null(), 0, 0, 0)
     };
     if sent == 0 {
         return Err(PanomError::Io(std::io::Error::last_os_error()));
@@ -230,7 +272,29 @@ fn winhttp_get_bytes(url: &str) -> PanomResult<Vec<u8>> {
         return Err(PanomError::Config(format!("GitHub HTTP {status}")));
     }
 
+    let mut content_len: u32 = 0;
+    let mut cl_size = u32::try_from(std::mem::size_of::<u32>()).unwrap_or(4);
+    let has_cl = unsafe {
+        WinHttpQueryHeaders(
+            req,
+            WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+            std::ptr::null(),
+            (&raw mut content_len).cast(),
+            &mut cl_size,
+            std::ptr::null_mut(),
+        )
+    } != 0;
+    let total_bytes = if has_cl { u64::from(content_len) } else { 0 };
+
+    let mut file_writer = match dest_file {
+        Some(p) => Some(std::io::BufWriter::new(
+            std::fs::File::create(p).map_err(PanomError::Io)?,
+        )),
+        None => None,
+    };
     let mut out = Vec::new();
+    let mut downloaded: u64 = 0;
+
     loop {
         let mut avail: u32 = 0;
         if unsafe { WinHttpQueryDataAvailable(req, &mut avail) } == 0 {
@@ -239,201 +303,161 @@ fn winhttp_get_bytes(url: &str) -> PanomResult<Vec<u8>> {
         if avail == 0 {
             break;
         }
-        let mut chunk = vec![0u8; usize::try_from(avail).unwrap_or(8192)];
+        let mut chunk = vec![0u8; usize::try_from(avail).unwrap_or(8192).min(65536)];
+        let chunk_cap = u32::try_from(chunk.len()).unwrap_or(65536);
         let mut read: u32 = 0;
-        if unsafe {
-            WinHttpReadData(
-                req,
-                chunk.as_mut_ptr().cast(),
-                avail,
-                &mut read,
-            )
-        } == 0
-        {
+        if unsafe { WinHttpReadData(req, chunk.as_mut_ptr().cast(), chunk_cap, &mut read) } == 0 {
             return Err(PanomError::Io(std::io::Error::last_os_error()));
         }
-        chunk.truncate(usize::try_from(read).unwrap_or(0));
-        out.extend_from_slice(&chunk);
+        if read == 0 {
+            break;
+        }
+        let n = usize::try_from(read).unwrap_or(0);
+        if let Some(w) = file_writer.as_mut() {
+            w.write_all(&chunk[..n]).map_err(PanomError::Io)?;
+        } else {
+            out.extend_from_slice(&chunk[..n]);
+        }
+        downloaded = downloaded.saturating_add(u64::from(read));
+        on_progress(downloaded, total_bytes);
+    }
+
+    if let Some(mut w) = file_writer {
+        w.flush().map_err(PanomError::Io)?;
     }
     Ok(out)
 }
 
 #[cfg(not(target_os = "windows"))]
-fn winhttp_get_bytes(_url: &str) -> PanomResult<Vec<u8>> {
+fn winhttp_fetch_with_progress<F>(
+    _url: &str,
+    _accept_header: Option<&str>,
+    _dest_file: Option<&Path>,
+    _on_progress: F,
+) -> PanomResult<Vec<u8>>
+where
+    F: FnMut(u64, u64),
+{
     Err(PanomError::Config("Yalnızca Windows'ta desteklenir".to_owned()))
 }
 
 fn fetch_latest_release() -> PanomResult<GithubRelease> {
-    let bytes = winhttp_get_bytes(GITHUB_LATEST_API)?;
+    let bytes = winhttp_fetch_with_progress(
+        GITHUB_LATEST_API,
+        Some("application/vnd.github+json"),
+        None,
+        |_, _| {},
+    )?;
     serde_json::from_slice(&bytes)
         .map_err(|e| PanomError::Config(format!("GitHub sürüm bilgisi okunamadı: {e}")))
 }
 
 #[cfg(target_os = "windows")]
-fn spawn_detached_cmd(script_path: &Path) -> PanomResult<()> {
+fn spawn_powershell_updater(script_path: &Path) -> PanomResult<()> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
 
-    std::process::Command::new("cmd.exe")
-        .args(["/C", &script_path.to_string_lossy()])
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+    // Do NOT pass DETACHED_PROCESS so ShellExecuteEx / UAC elevation and GUI relaunch
+    // retain access to the interactive desktop session.
+    std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-File",
+            &script_path.to_string_lossy(),
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(PanomError::Io)?;
     Ok(())
 }
 
 #[cfg(not(target_os = "windows"))]
-fn spawn_detached_cmd(_script_path: &Path) -> PanomResult<()> {
+fn spawn_powershell_updater(_script_path: &Path) -> PanomResult<()> {
     Ok(())
 }
 
-fn launch_self_update(
-    app: &tauri::AppHandle,
-    release: &GithubRelease,
-    latest_ver: &str,
-) -> PanomResult<bool> {
-    if cfg!(debug_assertions) && std::env::var_os("PANOM_ALLOW_DEV_UPDATER").is_none() {
-        return Ok(false);
-    }
-
-    let st = app
-        .try_state::<AppState>()
-        .ok_or_else(|| PanomError::Config("Uygulama durumu bulunamadı".to_owned()))?;
-    let is_portable = st.paths.portable_mode;
-    let current_exe = std::env::current_exe().map_err(PanomError::Io)?;
-    let relaunch_flag = active_relaunch_flag(app);
-
-    let asset_name = if is_portable {
-        "ClipKeep-Portable.zip"
-    } else {
-        "ClipKeep-Setup.exe"
-    };
-    let Some(asset) = release.assets.iter().find(|a| a.name == asset_name) else {
-        return Ok(false);
-    };
-
+fn emit_progress(app: &tauri::AppHandle, ev: &UpdateProgressEvent) {
     if !app.webview_windows().is_empty() {
-        let _ = app.emit(
-            "panom://update-installing",
-            serde_json::json!({ "version": latest_ver, "relaunchFlag": relaunch_flag }),
-        );
+        let _ = app.emit("panom://update-progress", ev);
     }
-
-    let bytes = winhttp_get_bytes(&asset.browser_download_url)?;
-    if bytes.len() < 100_000 {
-        return Err(PanomError::Config("İndirilen güncelleme dosyası geçersiz".to_owned()));
-    }
-    if !is_portable && !bytes.starts_with(b"MZ") {
-        return Err(PanomError::Config("İndirilen kurulum dosyası geçerli bir EXE değil".to_owned()));
-    }
-    if is_portable && !bytes.starts_with(b"PK") {
-        return Err(PanomError::Config("İndirilen taşınabilir paket geçerli bir ZIP değil".to_owned()));
-    }
-
-    let update_dir = std::env::temp_dir().join("ClipKeep-Update");
-    std::fs::create_dir_all(&update_dir).map_err(PanomError::Io)?;
-    let pid = std::process::id();
-    let exe_str = current_exe.to_string_lossy().into_owned();
-    let script_path = update_dir.join("apply_update.cmd");
-
-    if is_portable {
-        let zip_path = update_dir.join("ClipKeep-Portable.zip");
-        let extract_dir = update_dir.join("extracted");
-        let _ = std::fs::remove_dir_all(&extract_dir);
-        std::fs::write(&zip_path, &bytes).map_err(PanomError::Io)?;
-        let script = format!(
-            "@echo off\r\n\
-            :waitloop\r\n\
-            tasklist /FI \"PID eq {pid}\" 2>NUL | find \"{pid}\" >NUL\r\n\
-            if not errorlevel 1 (\r\n\
-              timeout /t 1 /nobreak >NUL\r\n\
-              goto waitloop\r\n\
-            )\r\n\
-            powershell -NoProfile -ExecutionPolicy Bypass -Command \"Expand-Archive -Path '{zip}' -DestinationPath '{ext}' -Force\"\r\n\
-            if exist \"{ext}\\ClipKeep.exe\" copy /Y \"{ext}\\ClipKeep.exe\" \"{exe}\" >NUL\r\n\
-            start \"\" \"{exe}\" {flag}\r\n",
-            pid = pid,
-            zip = zip_path.display(),
-            ext = extract_dir.display(),
-            exe = exe_str,
-            flag = relaunch_flag
-        );
-        std::fs::write(&script_path, script).map_err(PanomError::Io)?;
-    } else {
-        let setup_path = update_dir.join("ClipKeep-Setup.exe");
-        std::fs::write(&setup_path, &bytes).map_err(PanomError::Io)?;
-        let script = format!(
-            "@echo off\r\n\
-            :waitloop\r\n\
-            tasklist /FI \"PID eq {pid}\" 2>NUL | find \"{pid}\" >NUL\r\n\
-            if not errorlevel 1 (\r\n\
-              timeout /t 1 /nobreak >NUL\r\n\
-              goto waitloop\r\n\
-            )\r\n\
-            timeout /t 1 /nobreak >NUL\r\n\
-            start /wait \"\" \"{setup}\" /S\r\n\
-            timeout /t 1 /nobreak >NUL\r\n\
-            start \"\" \"{exe}\" {flag}\r\n",
-            pid = pid,
-            setup = setup_path.display(),
-            exe = exe_str,
-            flag = relaunch_flag
-        );
-        std::fs::write(&script_path, script).map_err(PanomError::Io)?;
-    }
-
-    spawn_detached_cmd(&script_path)?;
-    tracing::info!(
-        version = latest_ver,
-        relaunch_flag,
-        portable = is_portable,
-        "Güncelleme başlatıldı, uygulama yeniden açılıyor"
-    );
-    app.exit(0);
-    Ok(true)
 }
 
-pub fn check_and_maybe_install(
+#[must_use]
+pub fn get_pending_update() -> Option<PendingUpdateInfo> {
+    let pending = PENDING_UPDATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    let dismissed = DISMISSED_VERSION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    match (pending, dismissed) {
+        (Some(info), Some(dis)) if info.latest_version == dis => None,
+        (Some(info), _) => Some(info),
+        _ => None,
+    }
+}
+
+pub fn dismiss_pending_update(version: Option<&str>) {
+    let target = version.map(ToOwned::to_owned).or_else(|| {
+        PENDING_UPDATE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|p| p.latest_version.clone())
+    });
+    if let Some(ver) = target {
+        *DISMISSED_VERSION
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ver);
+    }
+}
+
+/// Checks GitHub for a newer release WITHOUT exiting or auto-installing.
+/// When a newer release is found, stores it in `PENDING_UPDATE` and emits `panom://update-available`
+/// so whichever window is open (Mini Pano or Ana Pano) can show the interactive update prompt.
+pub fn check_for_update_only(
     app: &tauri::AppHandle,
     force: bool,
 ) -> PanomResult<AutoUpdateCheckResult> {
+    if force {
+        *DISMISSED_VERSION
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+
     let now = now_epoch_ms();
     if !force {
         let prev = LAST_CHECK_MS.load(Ordering::Acquire);
         if prev > 0 && now.saturating_sub(prev) < CHECK_COOLDOWN_MS {
+            if let Some(pending) = get_pending_update() {
+                if !app.webview_windows().is_empty() {
+                    let _ = app.emit("panom://update-available", &pending);
+                }
+                return Ok(AutoUpdateCheckResult {
+                    current_version: pending.current_version,
+                    latest_version: pending.latest_version,
+                    has_update: true,
+                    installing: UPDATE_IN_PROGRESS.load(Ordering::Acquire),
+                    release_url: pending.release_url,
+                });
+            }
             let cur = env!("CARGO_PKG_VERSION").to_owned();
             return Ok(AutoUpdateCheckResult {
                 current_version: cur.clone(),
                 latest_version: cur,
                 has_update: false,
-                installing: false,
+                installing: UPDATE_IN_PROGRESS.load(Ordering::Acquire),
                 release_url: "https://github.com/yilmazbc19/ClipKeep/releases/latest".to_owned(),
             });
         }
     }
-
-    if UPDATE_IN_PROGRESS
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
-    {
-        let cur = env!("CARGO_PKG_VERSION").to_owned();
-        return Ok(AutoUpdateCheckResult {
-            current_version: cur.clone(),
-            latest_version: cur,
-            has_update: false,
-            installing: true,
-            release_url: "https://github.com/yilmazbc19/ClipKeep/releases/latest".to_owned(),
-        });
-    }
-
-    struct ResetGuard;
-    impl Drop for ResetGuard {
-        fn drop(&mut self) {
-            UPDATE_IN_PROGRESS.store(false, Ordering::Release);
-        }
-    }
-    let _guard = ResetGuard;
 
     LAST_CHECK_MS.store(now, Ordering::Release);
     let current = env!("CARGO_PKG_VERSION").to_owned();
@@ -450,26 +474,281 @@ pub fn check_and_maybe_install(
         .unwrap_or_else(|| "https://github.com/yilmazbc19/ClipKeep/releases/latest".to_owned());
     let has_update = is_newer_version(&latest, &current);
 
-    let mut installing = false;
     if has_update {
-        installing = launch_self_update(app, &release, &latest)?;
+        let is_portable = app
+            .try_state::<AppState>()
+            .map_or(false, |st| st.paths.portable_mode);
+        let asset_name = if is_portable {
+            "ClipKeep-Portable.zip"
+        } else {
+            "ClipKeep-Setup.exe"
+        };
+        if let Some(asset) = release.assets.iter().find(|a| a.name == asset_name) {
+            let info = PendingUpdateInfo {
+                current_version: current.clone(),
+                latest_version: latest.clone(),
+                release_url: release_url.clone(),
+                release_notes: release.body.clone().unwrap_or_default(),
+                asset_name: asset.name.clone(),
+                asset_url: asset.browser_download_url.clone(),
+                asset_size_bytes: asset.size,
+                is_portable,
+            };
+            *PENDING_UPDATE
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(info.clone());
+            if !app.webview_windows().is_empty() {
+                let _ = app.emit("panom://update-available", &info);
+            }
+        }
+    } else {
+        *PENDING_UPDATE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     Ok(AutoUpdateCheckResult {
         current_version: current,
         latest_version: latest,
         has_update,
-        installing,
+        installing: UPDATE_IN_PROGRESS.load(Ordering::Acquire),
         release_url,
     })
 }
 
+/// Downloads the pending release with live progress events and launches the PowerShell
+/// installer/updater that preserves UAC elevation and relaunches Mini Pano or Ana Pano.
+pub fn download_and_install_update(
+    app: &tauri::AppHandle,
+    prefer_target: Option<&str>,
+) -> PanomResult<bool> {
+    struct ResetGuard;
+    impl Drop for ResetGuard {
+        fn drop(&mut self) {
+            UPDATE_IN_PROGRESS.store(false, Ordering::Release);
+        }
+    }
+
+    if cfg!(debug_assertions) && std::env::var_os("PANOM_ALLOW_DEV_UPDATER").is_none() {
+        return Err(PanomError::Config(
+            "Geliştirme (dev) modunda otomatik kurulum devre dışıdır".to_owned(),
+        ));
+    }
+
+    if UPDATE_IN_PROGRESS
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return Ok(true);
+    }
+    let _guard = ResetGuard;
+
+    let pending = if let Some(p) = PENDING_UPDATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+    {
+        p
+    } else {
+        let _ = check_for_update_only(app, true)?;
+        PENDING_UPDATE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+            .ok_or_else(|| PanomError::Config("Yüklenecek yeni sürüm bulunamadı".to_owned()))?
+    };
+
+    let current_exe = std::env::current_exe().map_err(PanomError::Io)?;
+    let relaunch_flag = resolve_relaunch_flag(app, prefer_target);
+
+    let update_dir = std::env::temp_dir().join("ClipKeep-Update");
+    std::fs::create_dir_all(&update_dir).map_err(PanomError::Io)?;
+    let target_file = update_dir.join(&pending.asset_name);
+
+    emit_progress(
+        app,
+        &UpdateProgressEvent {
+            stage: "downloading".to_owned(),
+            downloaded_bytes: 0,
+            total_bytes: pending.asset_size_bytes,
+            percent: 0,
+            version: pending.latest_version.clone(),
+            message: None,
+        },
+    );
+
+    let mut last_emit_ms = 0_i64;
+    let mut last_pct = 255_u8;
+    let expected_total = pending.asset_size_bytes;
+
+    let dl_res = winhttp_fetch_with_progress(
+        &pending.asset_url,
+        None,
+        Some(&target_file),
+        |downloaded, header_total| {
+            let total = if header_total > 0 { header_total } else { expected_total };
+            let pct = downloaded
+                .saturating_mul(100)
+                .checked_div(total)
+                .map_or(0, |v| u8::try_from(v.min(100)).unwrap_or(100));
+            let now = now_epoch_ms();
+            if pct != last_pct || now.saturating_sub(last_emit_ms) >= 90 {
+                last_pct = pct;
+                last_emit_ms = now;
+                emit_progress(
+                    app,
+                    &UpdateProgressEvent {
+                        stage: "downloading".to_owned(),
+                        downloaded_bytes: downloaded,
+                        total_bytes: total,
+                        percent: pct,
+                        version: pending.latest_version.clone(),
+                        message: None,
+                    },
+                );
+            }
+        },
+    );
+
+    if let Err(err) = dl_res {
+        emit_progress(
+            app,
+            &UpdateProgressEvent {
+                stage: "error".to_owned(),
+                downloaded_bytes: 0,
+                total_bytes: expected_total,
+                percent: 0,
+                version: pending.latest_version,
+                message: Some(err.to_string()),
+            },
+        );
+        return Err(err);
+    }
+
+    emit_progress(
+        app,
+        &UpdateProgressEvent {
+            stage: "verifying".to_owned(),
+            downloaded_bytes: expected_total,
+            total_bytes: expected_total,
+            percent: 100,
+            version: pending.latest_version.clone(),
+            message: None,
+        },
+    );
+
+    let meta = std::fs::metadata(&target_file).map_err(PanomError::Io)?;
+    if meta.len() < 100_000 {
+        return Err(PanomError::Config("İndirilen güncelleme dosyası geçersiz".to_owned()));
+    }
+    let mut magic = [0u8; 2];
+    {
+        use std::io::Read;
+        let mut f = std::fs::File::open(&target_file).map_err(PanomError::Io)?;
+        f.read_exact(&mut magic).map_err(PanomError::Io)?;
+    }
+    if !pending.is_portable && &magic != b"MZ" {
+        return Err(PanomError::Config(
+            "İndirilen kurulum dosyası geçerli bir EXE değil".to_owned(),
+        ));
+    }
+    if pending.is_portable && &magic != b"PK" {
+        return Err(PanomError::Config(
+            "İndirilen taşınabilir paket geçerli bir ZIP değil".to_owned(),
+        ));
+    }
+
+    emit_progress(
+        app,
+        &UpdateProgressEvent {
+            stage: "installing".to_owned(),
+            downloaded_bytes: meta.len(),
+            total_bytes: meta.len(),
+            percent: 100,
+            version: pending.latest_version.clone(),
+            message: None,
+        },
+    );
+
+    let pid = std::process::id();
+    let exe_str = current_exe.to_string_lossy().replace('\'', "''");
+    let script_path = update_dir.join("apply_update.ps1");
+
+    let ps_script = if pending.is_portable {
+        let zip_str = target_file.to_string_lossy().replace('\'', "''");
+        let ext_dir = update_dir.join("extracted");
+        let unpacked_str = ext_dir.to_string_lossy().replace('\'', "''");
+        format!(
+            "$ErrorActionPreference = 'Stop'\r\n\
+            try {{ Wait-Process -Id {pid} -Timeout 20 -ErrorAction SilentlyContinue }} catch {{}}\r\n\
+            Start-Sleep -Milliseconds 350\r\n\
+            try {{\r\n\
+              if (Test-Path '{unpacked_str}') {{ Remove-Item -Recurse -Force '{unpacked_str}' -ErrorAction SilentlyContinue }}\r\n\
+              Expand-Archive -Path '{zip_str}' -DestinationPath '{unpacked_str}' -Force\r\n\
+              $newExe = Join-Path '{unpacked_str}' 'ClipKeep.exe'\r\n\
+              if (-not (Test-Path $newExe)) {{ $newExe = Join-Path '{unpacked_str}' 'panom-windows.exe' }}\r\n\
+              if (Test-Path $newExe) {{\r\n\
+                for ($i = 0; $i -lt 15; $i++) {{\r\n\
+                  try {{ Copy-Item -Path $newExe -Destination '{exe_str}' -Force; break }} catch {{ Start-Sleep -Milliseconds 250 }}\r\n\
+                }}\r\n\
+              }}\r\n\
+            }} catch {{}}\r\n\
+            Start-Process -FilePath '{exe_str}' -ArgumentList '{relaunch_flag}'\r\n"
+        )
+    } else {
+        let setup_str = target_file.to_string_lossy().replace('\'', "''");
+        format!(
+            "$ErrorActionPreference = 'Stop'\r\n\
+            try {{ Wait-Process -Id {pid} -Timeout 20 -ErrorAction SilentlyContinue }} catch {{}}\r\n\
+            Start-Sleep -Milliseconds 400\r\n\
+            try {{\r\n\
+              Start-Process -FilePath '{setup_str}' -ArgumentList '/S' -Verb RunAs -Wait\r\n\
+            }} catch {{\r\n\
+              try {{ Start-Process -FilePath '{setup_str}' -ArgumentList '/S' -Wait }} catch {{}}\r\n\
+            }}\r\n\
+            Start-Sleep -Milliseconds 400\r\n\
+            if (Test-Path '{exe_str}') {{\r\n\
+              Start-Process -FilePath '{exe_str}' -ArgumentList '{relaunch_flag}'\r\n\
+            }}\r\n"
+        )
+    };
+
+    std::fs::write(&script_path, ps_script.as_bytes()).map_err(PanomError::Io)?;
+    spawn_powershell_updater(&script_path)?;
+
+    tracing::info!(
+        version = %pending.latest_version,
+        relaunch_flag,
+        portable = pending.is_portable,
+        "Güncelleme indirildi, kurulum ve yeniden başlatma başlatılıyor"
+    );
+
+    // Give the UI ~300ms to render the "relaunching" stage before exiting.
+    emit_progress(
+        app,
+        &UpdateProgressEvent {
+            stage: "relaunching".to_owned(),
+            downloaded_bytes: meta.len(),
+            total_bytes: meta.len(),
+            percent: 100,
+            version: pending.latest_version,
+            message: None,
+        },
+    );
+    let app_exit = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        app_exit.exit(0);
+    });
+    Ok(true)
+}
+
 pub(crate) fn spawn_auto_update_watcher(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         let app_c = app.clone();
         let _ = tauri::async_runtime::spawn_blocking(move || {
-            if let Err(err) = check_and_maybe_install(&app_c, false) {
+            if let Err(err) = check_for_update_only(&app_c, false) {
                 tracing::debug!(error = %err, "Açılış otomatik güncelleme kontrolü atlandı");
             }
         })
@@ -477,15 +756,21 @@ pub(crate) fn spawn_auto_update_watcher(app: tauri::AppHandle) {
     });
 }
 
-pub(crate) fn maybe_check_on_popup_open(app: tauri::AppHandle) {
+pub(crate) fn maybe_check_on_window_open(app: tauri::AppHandle) {
+    if let Some(pending) = get_pending_update() {
+        if !app.webview_windows().is_empty() {
+            let _ = app.emit("panom://update-available", &pending);
+        }
+        return;
+    }
     let now = now_epoch_ms();
     let prev = LAST_CHECK_MS.load(Ordering::Acquire);
     if prev > 0 && now.saturating_sub(prev) < CHECK_COOLDOWN_MS {
         return;
     }
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(err) = check_and_maybe_install(&app, false) {
-            tracing::debug!(error = %err, "Mini Pano güncelleme kontrolü atlandı");
+        if let Err(err) = check_for_update_only(&app, false) {
+            tracing::debug!(error = %err, "Pencere açılışı güncelleme kontrolü atlandı");
         }
     });
 }

@@ -1,11 +1,19 @@
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { UpdateModal } from "../components/UpdateModal";
 import { foldTurkishChars, fuzzyMatchScore, parseSearchOperators } from "../lib/smartTextHelpers";
 import { MiniPopup } from "../popup/MiniPopup";
 import { StudioApp } from "./StudioApp";
 
+const eventHandlers = new Map<string, (ev: { payload: unknown }) => void>();
+
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(async () => () => {}),
+  listen: vi.fn(async (eventName: string, cb: (ev: { payload: unknown }) => void) => {
+    eventHandlers.set(eventName, cb);
+    return () => {
+      eventHandlers.delete(eventName);
+    };
+  }),
   emit: vi.fn(async () => {}),
 }));
 
@@ -76,6 +84,51 @@ describe("Section 13 Usability & Sync UI Verification", () => {
     expect(host.querySelector('[data-testid="popup-keytips-bar"]')).toBeNull();
 
     vi.useRealTimers();
+    dispose();
+  });
+
+  it("renders UpdateModal with progress bar on panom://update-available and panom://update-progress", async () => {
+    (window as unknown as { __TAURI_INTERNALS__?: Record<string, unknown> }).__TAURI_INTERNALS__ = {
+      invoke: vi.fn(async () => null),
+    };
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const dispose = render(() => <UpdateModal preferTarget="popup" />, host);
+
+    await new Promise((r) => setTimeout(r, 20));
+    eventHandlers.get("panom://update-available")?.({
+      payload: {
+        currentVersion: "0.1.8",
+        latestVersion: "0.1.9",
+        releaseUrl: "https://github.com/yilmazbc19/ClipKeep/releases/tag/v0.1.9",
+        releaseNotes: "- Faster startup",
+        assetName: "ClipKeep-Setup.exe",
+        assetUrl: "https://example.com/ClipKeep-Setup.exe",
+        assetSizeBytes: 15_000_000,
+        isPortable: false,
+      },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+
+    const modal = host.querySelector('[data-testid="update-modal"]');
+    expect(modal).not.toBeNull();
+    expect(modal?.textContent).toContain("v0.1.8 → v0.1.9");
+
+    eventHandlers.get("panom://update-progress")?.({
+      payload: {
+        stage: "downloading",
+        downloadedBytes: 7_500_000,
+        totalBytes: 15_000_000,
+        percent: 50,
+        version: "0.1.9",
+        message: null,
+      },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(modal?.textContent).toContain("50%");
+
+    delete (window as unknown as { __TAURI_INTERNALS__?: Record<string, unknown> })
+      .__TAURI_INTERNALS__;
     dispose();
   });
 });

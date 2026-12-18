@@ -477,6 +477,24 @@ pub(crate) fn run_migrations_with_steps(
             let tx = conn
                 .transaction()
                 .map_err(|e| PanomError::Database(format!("Migration transaction hatası: {e}")))?;
+            if *ver == 12 {
+                let mut stmt = tx
+                    .prepare("PRAGMA table_info(folders)")
+                    .map_err(|e| PanomError::Database(format!("Migration v12 pragma hatası: {e}")))?;
+                let has_parent_id = stmt
+                    .query_map([], |row| row.get::<_, String>(1))
+                    .map_err(|e| PanomError::Database(format!("Migration v12 sütun sorgusu hatası: {e}")))?
+                    .filter_map(Result::ok)
+                    .any(|col| col == "parent_id");
+                drop(stmt);
+                if !has_parent_id {
+                    tx.execute(
+                        "ALTER TABLE folders ADD COLUMN parent_id TEXT REFERENCES folders(id) ON DELETE CASCADE",
+                        [],
+                    )
+                    .map_err(|e| PanomError::Database(format!("Migration v12 parent_id ekleme hatası: {e}")))?;
+                }
+            }
             tx.execute_batch(sql)
                 .map_err(|e| PanomError::Database(format!("Migration v{ver} SQL hatası: {e}")))?;
             tx.execute(

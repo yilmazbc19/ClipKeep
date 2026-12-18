@@ -1104,4 +1104,13 @@ export const de: LocaleDictionary = {
   "popup.keytipAll": "All Blocks",
   "popup.keytipPlain": "Plain Text",
   "popup.keytipHelp": "Shortcuts",
+  "update.modalTitle": "Neue Version verfügbar!",
+  "update.versionTransition": "{current} → {latest}",
+  "update.updateNowBtn": "Jetzt aktualisieren",
+  "update.laterBtn": "Später",
+  "update.stageDownloading": "Update wird heruntergeladen...",
+  "update.stageVerifying": "Paket wird überprüft...",
+  "update.stageInstalling": "Wird installiert...",
+  "update.stageRelaunching": "Fertig, wird neu gestartet...",
+  "update.errorGeneric": "Update konnte nicht heruntergeladen werden.",
 };

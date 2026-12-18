@@ -1094,4 +1094,13 @@ export const ja: LocaleDictionary = {
   "popup.keytipAll": "All Blocks",
   "popup.keytipPlain": "Plain Text",
   "popup.keytipHelp": "Shortcuts",
+  "update.modalTitle": "新しいバージョンが利用可能です！",
+  "update.versionTransition": "{current} → {latest}",
+  "update.updateNowBtn": "今すぐ更新",
+  "update.laterBtn": "後で",
+  "update.stageDownloading": "アップデートをダウンロード中...",
+  "update.stageVerifying": "パッケージを検証中...",
+  "update.stageInstalling": "インストール中...",
+  "update.stageRelaunching": "完了、再起動しています...",
+  "update.errorGeneric": "アップデートのダウンロードに失敗しました。",
 };

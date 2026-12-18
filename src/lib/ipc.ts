@@ -5922,7 +5922,44 @@ export interface ReleaseCheckResult {
   releaseUrl: string;
 }
 
-export const APP_VERSION = "0.1.8";
+export interface PendingUpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  releaseUrl: string;
+  releaseNotes: string;
+  assetName: string;
+  assetUrl: string;
+  assetSizeBytes: number;
+  isPortable: boolean;
+}
+
+export interface UpdateProgressEvent {
+  stage: "downloading" | "verifying" | "installing" | "relaunching" | "error";
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  version: string;
+  message?: string | null;
+}
+
+export async function systemGetPendingUpdate(): Promise<PendingUpdateInfo | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<PendingUpdateInfo | null>("system_get_pending_update");
+}
+
+export async function systemDismissPendingUpdate(version?: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("system_dismiss_pending_update", { version: version ?? null });
+}
+
+export async function systemDownloadAndInstallUpdate(
+  preferTarget: "popup" | "studio",
+): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>("system_download_and_install_update", { preferTarget });
+}
+
+export const APP_VERSION = "0.1.9";
 
 function compareSemver(a: string, b: string): number {
   const pa = a

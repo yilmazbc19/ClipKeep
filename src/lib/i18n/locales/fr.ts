@@ -1102,4 +1102,13 @@ export const fr: LocaleDictionary = {
   "popup.keytipAll": "All Blocks",
   "popup.keytipPlain": "Plain Text",
   "popup.keytipHelp": "Shortcuts",
+  "update.modalTitle": "Nouvelle version disponible !",
+  "update.versionTransition": "{current} → {latest}",
+  "update.updateNowBtn": "Mettre à jour",
+  "update.laterBtn": "Plus tard",
+  "update.stageDownloading": "Téléchargement de la mise à jour...",
+  "update.stageVerifying": "Vérification du paquet...",
+  "update.stageInstalling": "Installation...",
+  "update.stageRelaunching": "Terminé, redémarrage...",
+  "update.errorGeneric": "Échec du téléchargement de la mise à jour.",
 };

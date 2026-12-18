@@ -1090,4 +1090,13 @@ export const ko: LocaleDictionary = {
   "popup.keytipAll": "All Blocks",
   "popup.keytipPlain": "Plain Text",
   "popup.keytipHelp": "Shortcuts",
+  "update.modalTitle": "새 버전이 있습니다!",
+  "update.versionTransition": "{current} → {latest}",
+  "update.updateNowBtn": "지금 업데이트",
+  "update.laterBtn": "나중에",
+  "update.stageDownloading": "업데이트 다운로드 중...",
+  "update.stageVerifying": "패키지 확인 중...",
+  "update.stageInstalling": "설치 중...",
+  "update.stageRelaunching": "완료, 다시 시작하는 중...",
+  "update.errorGeneric": "업데이트 다운로드에 실패했습니다.",
 };

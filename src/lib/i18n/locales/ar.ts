@@ -1089,4 +1089,13 @@ export const ar: LocaleDictionary = {
   "popup.keytipAll": "All Blocks",
   "popup.keytipPlain": "Plain Text",
   "popup.keytipHelp": "Shortcuts",
+  "update.modalTitle": "يتوفر إصدار جديد!",
+  "update.versionTransition": "{current} → {latest}",
+  "update.updateNowBtn": "تحديث الآن",
+  "update.laterBtn": "لاحقاً",
+  "update.stageDownloading": "جاري تنزيل التحديث...",
+  "update.stageVerifying": "جاري التحقق من الحزمة...",
+  "update.stageInstalling": "جاري التثبيت...",
+  "update.stageRelaunching": "تم، جاري إعادة التشغيل...",
+  "update.errorGeneric": "فشل تنزيل التحديث.",
 };

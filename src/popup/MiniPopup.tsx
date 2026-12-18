@@ -14,6 +14,7 @@ import { ClipThumbnail } from "../components/ClipThumbnail";
 import { ImageRedactModal } from "../components/ImageRedactModal";
 import { SfIcon } from "../components/icons/Icons";
 import { QrModal } from "../components/QrModal";
+import { UpdateModal } from "../components/UpdateModal";
 import {
   clearFullClipCache,
   clipNeedsRemoteTextResolution,
@@ -8363,6 +8364,7 @@ export function MiniPopup() {
           </div>
         </div>
       </Show>
+      <UpdateModal preferTarget="popup" />
     </div>
   );
 }

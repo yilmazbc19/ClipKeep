@@ -1088,4 +1088,13 @@ export const hi: LocaleDictionary = {
   "popup.keytipAll": "All Blocks",
   "popup.keytipPlain": "Plain Text",
   "popup.keytipHelp": "Shortcuts",
+  "update.modalTitle": "नया संस्करण उपलब्ध है!",
+  "update.versionTransition": "{current} → {latest}",
+  "update.updateNowBtn": "अभी अपडेट करें",
+  "update.laterBtn": "बाद में",
+  "update.stageDownloading": "अपडेट डाउनलोड हो रहा है...",
+  "update.stageVerifying": "पैकेज सत्यापित हो रहा है...",
+  "update.stageInstalling": "इंस्टॉल हो रहा है...",
+  "update.stageRelaunching": "पूर्ण, पुनः आरंभ हो रहा है...",
+  "update.errorGeneric": "अपडेट डाउनलोड करने में विफल।",
 };

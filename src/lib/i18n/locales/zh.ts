@@ -1087,4 +1087,13 @@ export const zh: LocaleDictionary = {
   "popup.keytipAll": "All Blocks",
   "popup.keytipPlain": "Plain Text",
   "popup.keytipHelp": "Shortcuts",
+  "update.modalTitle": "发现新版本！",
+  "update.versionTransition": "{current} → {latest}",
+  "update.updateNowBtn": "立即更新",
+  "update.laterBtn": "稍后",
+  "update.stageDownloading": "正在下载更新...",
+  "update.stageVerifying": "正在验证安装包...",
+  "update.stageInstalling": "正在安装...",
+  "update.stageRelaunching": "完成，正在重启...",
+  "update.errorGeneric": "下载更新失败。",
 };

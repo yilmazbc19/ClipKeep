@@ -1100,4 +1100,13 @@ export const en: LocaleDictionary = {
   "popup.keytipAll": "All Blocks",
   "popup.keytipPlain": "Plain Text",
   "popup.keytipHelp": "Shortcuts",
+  "update.modalTitle": "New Version Available!",
+  "update.versionTransition": "{current} → {latest}",
+  "update.updateNowBtn": "Update Now",
+  "update.laterBtn": "Later",
+  "update.stageDownloading": "Downloading update...",
+  "update.stageVerifying": "Verifying package...",
+  "update.stageInstalling": "Installing...",
+  "update.stageRelaunching": "Done, relaunching...",
+  "update.errorGeneric": "Failed to download update.",
 };

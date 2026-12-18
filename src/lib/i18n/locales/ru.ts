@@ -1094,4 +1094,13 @@ export const ru: LocaleDictionary = {
   "popup.keytipAll": "All Blocks",
   "popup.keytipPlain": "Plain Text",
   "popup.keytipHelp": "Shortcuts",
+  "update.modalTitle": "Доступна новая версия!",
+  "update.versionTransition": "{current} → {latest}",
+  "update.updateNowBtn": "Обновить сейчас",
+  "update.laterBtn": "Позже",
+  "update.stageDownloading": "Загрузка обновления...",
+  "update.stageVerifying": "Проверка пакета...",
+  "update.stageInstalling": "Установка...",
+  "update.stageRelaunching": "Готово, перезапуск...",
+  "update.errorGeneric": "Не удалось загрузить обновление.",
 };

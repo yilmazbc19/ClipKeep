@@ -5751,7 +5751,30 @@ pub async fn system_check_and_install_update(
     let app_clone = app.clone();
     let force_val = force.unwrap_or(true);
     tauri::async_runtime::spawn_blocking(move || {
-        crate::updater::check_and_maybe_install(&app_clone, force_val)
+        crate::updater::check_for_update_only(&app_clone, force_val)
+    })
+    .await
+    .map_err(|e| PanomError::Config(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn system_get_pending_update() -> Option<crate::updater::PendingUpdateInfo> {
+    crate::updater::get_pending_update()
+}
+
+#[tauri::command]
+pub fn system_dismiss_pending_update(version: Option<String>) {
+    crate::updater::dismiss_pending_update(version.as_deref());
+}
+
+#[tauri::command]
+pub async fn system_download_and_install_update(
+    app: AppHandle,
+    prefer_target: Option<String>,
+) -> PanomResult<bool> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::updater::download_and_install_update(&app_clone, prefer_target.as_deref())
     })
     .await
     .map_err(|e| PanomError::Config(e.to_string()))?

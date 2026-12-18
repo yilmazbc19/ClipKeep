@@ -1110,4 +1110,13 @@ export const tr: LocaleDictionary = {
   "popup.keytipAll": "Tüm Bloklar",
   "popup.keytipPlain": "Düz Metin",
   "popup.keytipHelp": "Kısayollar",
+  "update.modalTitle": "Yeni Sürüm Bulundu!",
+  "update.versionTransition": "{current} → {latest}",
+  "update.updateNowBtn": "Şimdi Güncelle",
+  "update.laterBtn": "Daha Sonra",
+  "update.stageDownloading": "Güncelleme indiriliyor...",
+  "update.stageVerifying": "Paket doğrulanıyor...",
+  "update.stageInstalling": "Kuruluyor...",
+  "update.stageRelaunching": "Tamamlandı, yeniden açılıyor...",
+  "update.errorGeneric": "Güncelleme indirilirken hata oluştu.",
 };

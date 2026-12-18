@@ -1137,6 +1137,15 @@ export const TRANSLATION_KEYS = [
   "popup.keytipAll",
   "popup.keytipPlain",
   "popup.keytipHelp",
+  "update.modalTitle",
+  "update.versionTransition",
+  "update.updateNowBtn",
+  "update.laterBtn",
+  "update.stageDownloading",
+  "update.stageVerifying",
+  "update.stageInstalling",
+  "update.stageRelaunching",
+  "update.errorGeneric",
 ] as const;
 
 export type TranslationKey = (typeof TRANSLATION_KEYS)[number];
