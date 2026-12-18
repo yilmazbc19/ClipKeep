@@ -36,13 +36,7 @@ jobs:
           Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | ForEach-Object {
             Copy-Item $_.FullName "release-artifacts/ClipKeep-Setup.exe" -Force
           }
-          $portDir = "release-artifacts/ClipKeep-Portable"
-          New-Item -ItemType Directory -Force -Path $portDir | Out-Null
-          Copy-Item "src-tauri/target/release/panom-windows.exe" "$portDir/ClipKeep.exe" -Force
-          "portable=1`n" | Out-File "$portDir/portable.flag" -Encoding ascii -NoNewline
-          Compress-Archive -Path "$portDir/*" -DestinationPath "release-artifacts/ClipKeep-Portable.zip" -CompressionLevel Optimal
-          Remove-Item -Recurse -Force $portDir
-          $sums = Get-FileHash "release-artifacts/ClipKeep-Setup.exe", "release-artifacts/ClipKeep-Portable.zip" -Algorithm SHA256 |
+          $sums = Get-FileHash "release-artifacts/ClipKeep-Setup.exe" -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" }
           $sums | Out-File -FilePath "release-artifacts/SHA256SUMS.txt" -Encoding utf8
       - name: Upload GitHub Release
@@ -52,7 +46,6 @@ jobs:
           generate_release_notes: true
           files: |
             release-artifacts/ClipKeep-Setup.exe
-            release-artifacts/ClipKeep-Portable.zip
             release-artifacts/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -6668,6 +6668,85 @@ pub async fn storage_apply_image_edit(
     Ok(summary)
 }
 
+#[tauri::command]
+pub async fn storage_export_clip_to_desktop(
+    state: State<'_, AppState>,
+    id: String,
+) -> PanomResult<String> {
+    let engine = state
+        .storage_engine_handle()
+        .ok_or_else(|| PanomError::Database("StorageEngine başlatılmadı".to_owned()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let desktop_dir = std::env::var_os("USERPROFILE")
+            .map(|p| std::path::PathBuf::from(p).join("Desktop"))
+            .filter(|p| p.is_dir())
+            .ok_or_else(|| PanomError::Config("Masaüstü klasörü bulunamadı".to_owned()))?;
+
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+
+        let (ctype, _, _, bytes) = engine.get_clipboard_item_meta_and_bytes(&id)?;
+        if bytes.is_empty() {
+            return Err(PanomError::Config("Dışa aktarılacak içerik boş".to_owned()));
+        }
+        if ctype == "image" {
+            let out_path = desktop_dir.join(format!("ClipKeep-{ts}.png"));
+            std::fs::write(&out_path, &bytes)?;
+            return Ok(out_path.to_string_lossy().into_owned());
+        }
+
+        let out_path = desktop_dir.join(format!("ClipKeep-{ts}.txt"));
+        std::fs::write(&out_path, &bytes)?;
+        Ok(out_path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| PanomError::Database(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn system_dock_popup_edge(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    edge: String,
+) -> PanomResult<crate::storage::profiles::SystemAppearanceConfig> {
+    let engine = state
+        .storage_engine_handle()
+        .ok_or_else(|| PanomError::Database("StorageEngine başlatılmadı".to_owned()))?;
+    let clean = edge.trim().to_ascii_lowercase();
+    let mut cfg = state.system_runtime.appearance();
+    if clean == "left" || clean == "right" {
+        let (work, scale) = crate::popup_win32::resolve_monitor_work_and_scale(0, 0);
+        let (dw, _) = crate::popup_win32::resolve_popup_dimensions(
+            &cfg.popup_size,
+            cfg.popup_custom_width,
+            cfg.popup_custom_height,
+        );
+        #[allow(clippy::cast_possible_truncation)]
+        let width_phys = (f64::from(dw) * scale).round() as i32;
+        let pad = 12;
+        let x = if clean == "left" {
+            work.left + pad
+        } else {
+            (work.right - width_phys - pad).max(work.left + pad)
+        };
+        let y = work.top + pad;
+        cfg.popup_pinned_position = true;
+        cfg.popup_custom_x = Some(x);
+        cfg.popup_custom_y = Some(y);
+    } else {
+        cfg.popup_pinned_position = false;
+    }
+    let saved = tauri::async_runtime::spawn_blocking(move || engine.save_appearance_settings(cfg))
+        .await
+        .map_err(|e| PanomError::Database(e.to_string()))??;
+    state.system_runtime.set_appearance(saved.clone());
+    if !app.webview_windows().is_empty() {
+        let _ = app.emit("panom://appearance-updated", &saved);
+    }
+    Ok(saved)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{merge_external_storage_root, resolve_ocr_text_by_mode};

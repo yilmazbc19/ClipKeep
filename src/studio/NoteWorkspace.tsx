@@ -12,6 +12,7 @@ import {
   totpListLive,
 } from "../lib/ipc";
 import { resolveDynamicVars, resolveTemplateVars, stripUtm } from "../lib/panomEngines";
+import { autoSaveNotesEnabled } from "../lib/uxPrefs";
 import { useStudio } from "./StudioContext";
 import { highlightMatchesHtml, PRIORITY_TAGS, type UiBlock } from "./types";
 
@@ -39,8 +40,41 @@ export function NoteWorkspace() {
     null,
   );
   const [blockStore, setBlockStore] = createStore<{ blocks: UiBlock[] }>({ blocks: [] });
+  const [autoSaveState, setAutoSaveState] = createSignal<"idle" | "saving" | "saved">("idle");
   const textareaRefs = new Map<string, HTMLTextAreaElement>();
   let lastDomainSeedKey = "";
+  let autoSaveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  createEffect(() => {
+    const editing = s.studioMode() === "edit";
+    const dirty = s.isDirty();
+    const noteId = s.activeNote()?.id;
+    const enabled = autoSaveNotesEnabled();
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = undefined;
+    }
+    if (!enabled || !editing || !dirty || !noteId) {
+      return;
+    }
+    autoSaveTimer = setTimeout(() => {
+      autoSaveTimer = undefined;
+      if (s.studioMode() === "edit" && s.isDirty() && s.activeNote()?.id === noteId) {
+        setAutoSaveState("saving");
+        void s
+          .saveEditedNote()
+          .then(() => {
+            setAutoSaveState("saved");
+            setTimeout(() => setAutoSaveState("idle"), 2000);
+          })
+          .catch(() => setAutoSaveState("idle"));
+      }
+    }, 1500);
+  });
+
+  onCleanup(() => {
+    if (autoSaveTimer) clearTimeout(autoSaveTimer);
+  });
 
   createEffect(() => {
     const n = s.activeNote();
@@ -273,7 +307,13 @@ export function NoteWorkspace() {
                   </Show>
                   <Show when={editing()}>
                     <span class={`badge ${s.isDirty() ? "warn" : ""}`}>
-                      {s.isDirty() ? t("ws.unsavedBadge") : t("ws.editingBadge")}
+                      {autoSaveState() === "saving"
+                        ? t("ws.autoSavingBadge")
+                        : autoSaveState() === "saved"
+                          ? t("ws.autoSavedBadge")
+                          : s.isDirty()
+                            ? t("ws.unsavedBadge")
+                            : t("ws.editingBadge")}
                     </span>
                   </Show>
                 </div>

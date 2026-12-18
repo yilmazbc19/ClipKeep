@@ -16,6 +16,7 @@ import {
   qrDecodeFromClipboardImage,
   qrDecodeFromScreenSnip,
   readLiveClipboardDiffText,
+  storageExportClipToDesktop,
   storageSearchClips,
 } from "../lib/ipc";
 import {
@@ -33,6 +34,16 @@ import {
 } from "../lib/panomEngines";
 import { fuzzyMatchScore, parseSearchOperators } from "../lib/smartTextHelpers";
 import { createSecretPeekController } from "../lib/useSecretPeek";
+import {
+  clearRecentSearches,
+  isSimpleUiMode,
+  type LocalAiAction,
+  localAiConfig,
+  recentSearches,
+  recordRecentSearch,
+  runLocalAiTransform,
+} from "../lib/uxPrefs";
+import { createVirtualWindow } from "../lib/virtualList";
 import { useStudio } from "./StudioContext";
 import { getClipSemanticBadge, mapClipSummaryToUiClip, type UiClip } from "./types";
 
@@ -69,9 +80,27 @@ export function ClipboardView() {
   const [regexPattern, setRegexPattern] = createSignal("");
   const [regexFlags, setRegexFlags] = createSignal("g");
   const [regexSample, setRegexSample] = createSignal("");
+  const [aiBusyClipId, setAiBusyClipId] = createSignal<string | null>(null);
   const regexPreview = createMemo(() =>
     regexPattern().trim() ? testRegexLocal(regexPattern(), regexFlags(), regexSample()) : null,
   );
+
+  const handleLocalAiClip = async (c: UiClip, action: LocalAiAction) => {
+    if (aiBusyClipId()) return;
+    const text = resolvedClipTexts()[c.id] ?? c.content;
+    if (!text.trim()) return;
+    setAiBusyClipId(c.id);
+    try {
+      const result = await runLocalAiTransform(action, text);
+      if (await s.copyText(result, false)) {
+        s.toast(t("ai.copiedResultToast"));
+      }
+    } catch (err) {
+      s.toast(formatIpcError(err));
+    } finally {
+      setAiBusyClipId(null);
+    }
+  };
 
   const handleQrSnipScan = async () => {
     try {
@@ -224,6 +253,11 @@ export function ClipboardView() {
   });
 
   const renderedClips = createMemo(() => visibleClips().slice(0, displayLimit()));
+  const clipVirt = createVirtualWindow(renderedClips, {
+    itemHeight: 112,
+    overscan: 6,
+    minItemsToVirtualize: 45,
+  });
 
   const toggleBulkId = (id: string) => {
     setBulkIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -347,7 +381,11 @@ export function ClipboardView() {
         </div>
       </header>
 
-      <div class="pane-scroll">
+      <div
+        class="pane-scroll"
+        ref={(el) => clipVirt.attachContainer(el)}
+        onScroll={(e) => clipVirt.onScroll(e.currentTarget)}
+      >
         <div class="view-container">
           <div class="search-box">
             <span class="search-box-icon">
@@ -359,8 +397,50 @@ export function ClipboardView() {
               placeholder={t("clip.searchPlaceholder")}
               value={filterQ()}
               onInput={(e) => setFilterQ(e.currentTarget.value)}
+              onBlur={(e) => {
+                if (e.currentTarget.value.trim().length >= 2) {
+                  recordRecentSearch(e.currentTarget.value);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && e.currentTarget.value.trim().length >= 2) {
+                  recordRecentSearch(e.currentTarget.value);
+                }
+              }}
             />
           </div>
+
+          <Show when={!filterQ().trim() && recentSearches().length > 0}>
+            <div
+              data-testid="clip-recent-searches"
+              style={{
+                display: "flex",
+                "flex-wrap": "wrap",
+                gap: "5px",
+                "align-items": "center",
+                "margin-bottom": "8px",
+              }}
+            >
+              <span style={{ "font-size": "11px", color: "var(--text-muted)" }}>
+                {t("clip.recentSearchesLabel")}
+              </span>
+              <For each={recentSearches()}>
+                {(item) => (
+                  <button type="button" class="btn xs" onClick={() => setFilterQ(item)}>
+                    {item}
+                  </button>
+                )}
+              </For>
+              <button
+                type="button"
+                class="btn xs"
+                title={t("clip.clearRecentSearches")}
+                onClick={() => clearRecentSearches()}
+              >
+                ×
+              </button>
+            </div>
+          </Show>
 
           <Show when={clearOpen()}>
             <div class="pano-confirm-bar">
@@ -641,7 +721,10 @@ export function ClipboardView() {
               </div>
             }
           >
-            <For each={renderedClips()}>
+            <Show when={clipVirt.range().padTop > 0}>
+              <div style={{ height: `${clipVirt.range().padTop}px` }} aria-hidden="true" />
+            </Show>
+            <For each={clipVirt.visibleItems()}>
               {(c) => {
                 const checked = () => bulkIds().includes(c.id);
                 const isSecretClip = () => c.sensitivity !== "normal" || Boolean(c.isLocked);
@@ -974,7 +1057,11 @@ export function ClipboardView() {
                             {t("popup.pasteMdTableBtn")}
                           </button>
                         </Show>
-                        <Show when={(c.tableTsv || c.tableMarkdown) && !isBlurred()}>
+                        <Show
+                          when={
+                            (c.tableTsv || c.tableMarkdown) && !isBlurred() && !isSimpleUiMode()
+                          }
+                        >
                           {(() => {
                             const conv = () =>
                               tableToJsonAndSql(c.tableTsv ?? c.tableMarkdown ?? "");
@@ -1011,6 +1098,57 @@ export function ClipboardView() {
                               </Show>
                             );
                           })()}
+                        </Show>
+                        <Show
+                          when={
+                            localAiConfig().enabled &&
+                            !isImage() &&
+                            !isBlurred() &&
+                            c.sensitivity === "normal"
+                          }
+                        >
+                          <button
+                            type="button"
+                            class="btn xs"
+                            data-testid={`clip-ai-sum-${c.id}`}
+                            disabled={aiBusyClipId() === c.id}
+                            onClick={() => void handleLocalAiClip(c, "summarize")}
+                          >
+                            {t("ai.summarizeBtn")}
+                          </button>
+                          <button
+                            type="button"
+                            class="btn xs"
+                            disabled={aiBusyClipId() === c.id}
+                            onClick={() => void handleLocalAiClip(c, "formal")}
+                          >
+                            {t("ai.formalBtn")}
+                          </button>
+                          <button
+                            type="button"
+                            class="btn xs"
+                            disabled={aiBusyClipId() === c.id}
+                            onClick={() => void handleLocalAiClip(c, "translate_en")}
+                          >
+                            {t("ai.translateEnBtn")}
+                          </button>
+                        </Show>
+                        <Show when={!isBlurred() && c.sensitivity === "normal"}>
+                          <button
+                            type="button"
+                            class="btn xs"
+                            data-testid={`clip-export-desktop-${c.id}`}
+                            onClick={async () => {
+                              try {
+                                const path = await storageExportClipToDesktop(c.id);
+                                s.toast(t("clip.exportedDesktopToast", { path }));
+                              } catch (err) {
+                                s.toast(formatIpcError(err));
+                              }
+                            }}
+                          >
+                            {t("clip.exportDesktopBtn")}
+                          </button>
                         </Show>
                         <Show when={isImage() && !isBlurred()}>
                           <button
@@ -1176,6 +1314,9 @@ export function ClipboardView() {
                 );
               }}
             </For>
+            <Show when={clipVirt.range().padBottom > 0}>
+              <div style={{ height: `${clipVirt.range().padBottom}px` }} aria-hidden="true" />
+            </Show>
             <Show when={visibleClips().length > displayLimit() || s.canLoadMoreClips()}>
               <button
                 type="button"

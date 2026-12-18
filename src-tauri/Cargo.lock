@@ -2569,7 +2569,7 @@ dependencies = [
 
 [[package]]
 name = "panom-windows"
-version = "0.1.8"
+version = "0.1.10"
 dependencies = [
  "aes-gcm-siv",
  "argon2",

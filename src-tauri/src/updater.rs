@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 
 use crate::error::{PanomError, PanomResult};
-use crate::{AppState, windows_mgr};
+use crate::windows_mgr;
 
 const GITHUB_LATEST_API: &str = "https://api.github.com/repos/yilmazbc19/ClipKeep/releases/latest";
 const CHECK_COOLDOWN_MS: i64 = 2 * 60 * 1000;
@@ -475,14 +475,7 @@ pub fn check_for_update_only(
     let has_update = is_newer_version(&latest, &current);
 
     if has_update {
-        let is_portable = app
-            .try_state::<AppState>()
-            .map_or(false, |st| st.paths.portable_mode);
-        let asset_name = if is_portable {
-            "ClipKeep-Portable.zip"
-        } else {
-            "ClipKeep-Setup.exe"
-        };
+        let asset_name = "ClipKeep-Setup.exe";
         if let Some(asset) = release.assets.iter().find(|a| a.name == asset_name) {
             let info = PendingUpdateInfo {
                 current_version: current.clone(),
@@ -492,7 +485,7 @@ pub fn check_for_update_only(
                 asset_name: asset.name.clone(),
                 asset_url: asset.browser_download_url.clone(),
                 asset_size_bytes: asset.size,
-                is_portable,
+                is_portable: false,
             };
             *PENDING_UPDATE
                 .lock()
@@ -647,14 +640,9 @@ pub fn download_and_install_update(
         let mut f = std::fs::File::open(&target_file).map_err(PanomError::Io)?;
         f.read_exact(&mut magic).map_err(PanomError::Io)?;
     }
-    if !pending.is_portable && &magic != b"MZ" {
+    if &magic != b"MZ" {
         return Err(PanomError::Config(
             "İndirilen kurulum dosyası geçerli bir EXE değil".to_owned(),
-        ));
-    }
-    if pending.is_portable && &magic != b"PK" {
-        return Err(PanomError::Config(
-            "İndirilen taşınabilir paket geçerli bir ZIP değil".to_owned(),
         ));
     }
 
@@ -673,45 +661,21 @@ pub fn download_and_install_update(
     let pid = std::process::id();
     let exe_str = current_exe.to_string_lossy().replace('\'', "''");
     let script_path = update_dir.join("apply_update.ps1");
-
-    let ps_script = if pending.is_portable {
-        let zip_str = target_file.to_string_lossy().replace('\'', "''");
-        let ext_dir = update_dir.join("extracted");
-        let unpacked_str = ext_dir.to_string_lossy().replace('\'', "''");
-        format!(
-            "$ErrorActionPreference = 'Stop'\r\n\
-            try {{ Wait-Process -Id {pid} -Timeout 20 -ErrorAction SilentlyContinue }} catch {{}}\r\n\
-            Start-Sleep -Milliseconds 350\r\n\
-            try {{\r\n\
-              if (Test-Path '{unpacked_str}') {{ Remove-Item -Recurse -Force '{unpacked_str}' -ErrorAction SilentlyContinue }}\r\n\
-              Expand-Archive -Path '{zip_str}' -DestinationPath '{unpacked_str}' -Force\r\n\
-              $newExe = Join-Path '{unpacked_str}' 'ClipKeep.exe'\r\n\
-              if (-not (Test-Path $newExe)) {{ $newExe = Join-Path '{unpacked_str}' 'panom-windows.exe' }}\r\n\
-              if (Test-Path $newExe) {{\r\n\
-                for ($i = 0; $i -lt 15; $i++) {{\r\n\
-                  try {{ Copy-Item -Path $newExe -Destination '{exe_str}' -Force; break }} catch {{ Start-Sleep -Milliseconds 250 }}\r\n\
-                }}\r\n\
-              }}\r\n\
-            }} catch {{}}\r\n\
-            Start-Process -FilePath '{exe_str}' -ArgumentList '{relaunch_flag}'\r\n"
-        )
-    } else {
-        let setup_str = target_file.to_string_lossy().replace('\'', "''");
-        format!(
-            "$ErrorActionPreference = 'Stop'\r\n\
-            try {{ Wait-Process -Id {pid} -Timeout 20 -ErrorAction SilentlyContinue }} catch {{}}\r\n\
-            Start-Sleep -Milliseconds 400\r\n\
-            try {{\r\n\
-              Start-Process -FilePath '{setup_str}' -ArgumentList '/S' -Verb RunAs -Wait\r\n\
-            }} catch {{\r\n\
-              try {{ Start-Process -FilePath '{setup_str}' -ArgumentList '/S' -Wait }} catch {{}}\r\n\
-            }}\r\n\
-            Start-Sleep -Milliseconds 400\r\n\
-            if (Test-Path '{exe_str}') {{\r\n\
-              Start-Process -FilePath '{exe_str}' -ArgumentList '{relaunch_flag}'\r\n\
-            }}\r\n"
-        )
-    };
+    let setup_str = target_file.to_string_lossy().replace('\'', "''");
+    let ps_script = format!(
+        "$ErrorActionPreference = 'Stop'\r\n\
+        try {{ Wait-Process -Id {pid} -Timeout 20 -ErrorAction SilentlyContinue }} catch {{}}\r\n\
+        Start-Sleep -Milliseconds 400\r\n\
+        try {{\r\n\
+          Start-Process -FilePath '{setup_str}' -ArgumentList '/S' -Verb RunAs -Wait\r\n\
+        }} catch {{\r\n\
+          try {{ Start-Process -FilePath '{setup_str}' -ArgumentList '/S' -Wait }} catch {{}}\r\n\
+        }}\r\n\
+        Start-Sleep -Milliseconds 400\r\n\
+        if (Test-Path '{exe_str}') {{\r\n\
+          Start-Process -FilePath '{exe_str}' -ArgumentList '{relaunch_flag}'\r\n\
+        }}\r\n"
+    );
 
     std::fs::write(&script_path, ps_script.as_bytes()).map_err(PanomError::Io)?;
     spawn_powershell_updater(&script_path)?;
@@ -719,7 +683,6 @@ pub fn download_and_install_update(
     tracing::info!(
         version = %pending.latest_version,
         relaunch_flag,
-        portable = pending.is_portable,
         "Güncelleme indirildi, kurulum ve yeniden başlatma başlatılıyor"
     );
 

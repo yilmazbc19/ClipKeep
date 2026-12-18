@@ -774,6 +774,8 @@ pub fn run(opts: LaunchOptions) {
             commands::system_get_pending_update,
             commands::system_dismiss_pending_update,
             commands::system_download_and_install_update,
+            commands::storage_export_clip_to_desktop,
+            commands::system_dock_popup_edge,
             commands::system_detect_external_data_source,
             commands::system_import_external_data_source,
             commands::release_run_security_audit,

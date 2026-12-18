@@ -131,7 +131,6 @@ Designed for power users who hate reaching for the mouse:
 Grab the latest pre-built Windows binaries from **[GitHub Releases](https://github.com/yilmazbc19/ClipKeep/releases/latest)**:
 
 - **`ClipKeep-Setup.exe`** — Standard Windows installer
-- **`ClipKeep-Portable.zip`** — Standalone portable build (`portable.flag` stores all encrypted data beside the `.exe`)
 - **`SHA256SUMS.txt`** — Verify file integrity before running:
   ```powershell
   Get-FileHash .\ClipKeep-Setup.exe -Algorithm SHA256

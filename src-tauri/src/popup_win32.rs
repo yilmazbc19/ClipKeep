@@ -1745,7 +1745,8 @@ pub use win32_impl::{
     is_hwnd_foreground_or_child, is_hwnd_visible_and_unminimized,
     position_and_show_hud_noactivate, position_and_show_noactivate_sized,
     position_and_show_picker_noactivate, resize_hud_noactivate, resize_picker_noactivate,
-    resize_popup_noactivate, move_popup_noactivate_delta, set_ghost_peek_mode, set_search_focus_mode,
+    resize_popup_noactivate, move_popup_noactivate_delta, resolve_monitor_work_and_scale,
+    set_ghost_peek_mode, set_search_focus_mode,
 };
 #[cfg(test)]
 pub use win32_impl::compute_hud_bounds_for_height;

@@ -5959,7 +5959,23 @@ export async function systemDownloadAndInstallUpdate(
   return invoke<boolean>("system_download_and_install_update", { preferTarget });
 }
 
-export const APP_VERSION = "0.1.10";
+export async function storageExportClipToDesktop(id: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    return `C:\\Users\\Demo\\Desktop\\ClipKeep-${id}.txt`;
+  }
+  return invoke<string>("storage_export_clip_to_desktop", { id });
+}
+
+export async function systemDockPopupEdge(
+  edge: "left" | "right" | "none",
+): Promise<SystemAppearanceConfig> {
+  if (!isTauriRuntime()) {
+    return previewSystemState.appearance;
+  }
+  return invoke<SystemAppearanceConfig>("system_dock_popup_edge", { edge });
+}
+
+export const APP_VERSION = "0.1.11";
 
 function compareSemver(a: string, b: string): number {
   const pa = a

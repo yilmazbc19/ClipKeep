@@ -49,6 +49,7 @@ import {
   systemCountAutoBackups,
   systemDefaultBackupDir,
   systemDetectBackupPresets,
+  systemDockPopupEdge,
   systemPickBackupFile,
   systemPickBackupFolder,
   systemRunAutoBackupNow,
@@ -59,6 +60,15 @@ import {
   vaultEnableWindowsHello,
 } from "../lib/ipc";
 import { COLOR_PALETTES, type ColorPaletteId, type ThemeMode } from "../lib/theme";
+import {
+  autoSaveNotesEnabled,
+  localAiConfig,
+  saveLocalAiConfig,
+  setAutoSaveNotesEnabled,
+  setUiComplexityMode,
+  type UiComplexityMode,
+  uiComplexityMode,
+} from "../lib/uxPrefs";
 import { MigrationBackupSettings } from "./MigrationBackupSettings";
 import { ShortcutsAdvancedSettings } from "./ShortcutsAdvancedSettings";
 import { type SettingsTab, useStudio } from "./StudioContext";
@@ -471,6 +481,41 @@ export function SettingsDialog() {
 
                     <div class="setting-row">
                       <div class="setting-info">
+                        <span class="setting-label">{t("settings.uiModeLabel")}</span>
+                        <span class="setting-desc">{t("settings.uiModeDesc")}</span>
+                      </div>
+                      <select
+                        class="select"
+                        aria-label={t("settings.uiModeLabel")}
+                        data-testid="settings-ui-mode-select"
+                        value={uiComplexityMode()}
+                        onChange={(e) => {
+                          setUiComplexityMode(e.currentTarget.value as UiComplexityMode);
+                          s.toast(t("settings.savedToast"));
+                        }}
+                      >
+                        <option value="simple">{t("settings.uiModeSimple")}</option>
+                        <option value="expert">{t("settings.uiModeExpert")}</option>
+                      </select>
+                    </div>
+
+                    <div class="setting-row">
+                      <div class="setting-info">
+                        <span class="setting-label">{t("settings.autoSaveLabel")}</span>
+                        <span class="setting-desc">{t("settings.autoSaveDesc")}</span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={autoSaveNotesEnabled()}
+                        onChange={(e) => {
+                          setAutoSaveNotesEnabled(e.currentTarget.checked);
+                          s.toast(t("settings.savedToast"));
+                        }}
+                      />
+                    </div>
+
+                    <div class="setting-row">
+                      <div class="setting-info">
                         <span class="setting-label">{t("settings.themeLabel")}</span>
                         <span class="setting-desc">{t("settings.themeDesc")}</span>
                       </div>
@@ -578,6 +623,62 @@ export function SettingsDialog() {
                         <option value="md">{t("settings.popupSizeMd")}</option>
                         <option value="lg">{t("settings.popupSizeLg")}</option>
                       </select>
+                    </div>
+
+                    <div class="setting-row">
+                      <div class="setting-info">
+                        <span class="setting-label">{t("settings.edgeDockLabel")}</span>
+                        <span class="setting-desc">{t("settings.edgeDockDesc")}</span>
+                      </div>
+                      <div style={{ display: "flex", gap: "6px" }}>
+                        <button
+                          type="button"
+                          class="btn xs"
+                          data-testid="settings-dock-left"
+                          onClick={async () => {
+                            try {
+                              const saved = await systemDockPopupEdge("left");
+                              s.setAppearance(saved);
+                              s.toast(t("settings.savedToast"));
+                            } catch (err) {
+                              s.toast(formatIpcError(err));
+                            }
+                          }}
+                        >
+                          {t("settings.edgeDockLeft")}
+                        </button>
+                        <button
+                          type="button"
+                          class="btn xs"
+                          data-testid="settings-dock-right"
+                          onClick={async () => {
+                            try {
+                              const saved = await systemDockPopupEdge("right");
+                              s.setAppearance(saved);
+                              s.toast(t("settings.savedToast"));
+                            } catch (err) {
+                              s.toast(formatIpcError(err));
+                            }
+                          }}
+                        >
+                          {t("settings.edgeDockRight")}
+                        </button>
+                        <button
+                          type="button"
+                          class="btn xs"
+                          onClick={async () => {
+                            try {
+                              const saved = await systemDockPopupEdge("none");
+                              s.setAppearance(saved);
+                              s.toast(t("settings.savedToast"));
+                            } catch (err) {
+                              s.toast(formatIpcError(err));
+                            }
+                          }}
+                        >
+                          {t("settings.edgeDockNone")}
+                        </button>
+                      </div>
                     </div>
 
                     <div class="setting-row">
@@ -934,6 +1035,89 @@ export function SettingsDialog() {
                         </div>
                       </div>
                     </details>
+                  </div>
+                </div>
+
+                <div>
+                  <h3 class="settings-group-title">{t("ai.groupTitle")}</h3>
+                  <div class="settings-group">
+                    <div class="setting-row">
+                      <div class="setting-info">
+                        <span class="setting-label">{t("ai.enableLabel")}</span>
+                        <span class="setting-desc">{t("ai.enableDesc")}</span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        data-testid="settings-local-ai-toggle"
+                        checked={localAiConfig().enabled}
+                        onChange={(e) => {
+                          saveLocalAiConfig({ enabled: e.currentTarget.checked });
+                          s.toast(t("settings.savedToast"));
+                        }}
+                      />
+                    </div>
+                    <Show when={localAiConfig().enabled}>
+                      <div class="setting-row">
+                        <div class="setting-info">
+                          <span class="setting-label">{t("ai.providerLabel")}</span>
+                          <span class="setting-desc">{t("ai.providerDesc")}</span>
+                        </div>
+                        <select
+                          class="select"
+                          value={localAiConfig().provider}
+                          onChange={(e) =>
+                            saveLocalAiConfig({
+                              provider: e.currentTarget.value === "openai" ? "openai" : "ollama",
+                            })
+                          }
+                        >
+                          <option value="ollama">Ollama (Local)</option>
+                          <option value="openai">OpenAI Compatible</option>
+                        </select>
+                      </div>
+                      <div class="setting-row">
+                        <div class="setting-info">
+                          <span class="setting-label">{t("ai.endpointLabel")}</span>
+                        </div>
+                        <input
+                          type="text"
+                          class="input"
+                          style={{ width: "220px" }}
+                          value={localAiConfig().endpointUrl}
+                          onChange={(e) =>
+                            saveLocalAiConfig({ endpointUrl: e.currentTarget.value.trim() })
+                          }
+                        />
+                      </div>
+                      <div class="setting-row">
+                        <div class="setting-info">
+                          <span class="setting-label">{t("ai.modelLabel")}</span>
+                        </div>
+                        <input
+                          type="text"
+                          class="input"
+                          style={{ width: "160px" }}
+                          value={localAiConfig().model}
+                          onChange={(e) =>
+                            saveLocalAiConfig({ model: e.currentTarget.value.trim() })
+                          }
+                        />
+                      </div>
+                      <Show when={localAiConfig().provider === "openai"}>
+                        <div class="setting-row">
+                          <div class="setting-info">
+                            <span class="setting-label">{t("ai.apiKeyLabel")}</span>
+                          </div>
+                          <input
+                            type="password"
+                            class="input"
+                            style={{ width: "200px" }}
+                            value={localAiConfig().apiKey}
+                            onChange={(e) => saveLocalAiConfig({ apiKey: e.currentTarget.value })}
+                          />
+                        </div>
+                      </Show>
+                    </Show>
                   </div>
                 </div>
               </Show>

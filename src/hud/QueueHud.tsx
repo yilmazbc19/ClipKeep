@@ -71,6 +71,8 @@ export function QueueHud() {
   const [tabDelayMs, setTabDelayMs] = createSignal(90);
   const [countdownArmed, setCountdownArmed] = createSignal(false);
   const [countdownLeft, setCountdownLeft] = createSignal<number | null>(null);
+  const [inlineEditOpen, setInlineEditOpen] = createSignal(false);
+  const [inlineEditText, setInlineEditText] = createSignal("");
   const [stepSeparator, setStepSeparator] = createSignal<QueueStepSeparator>(
     typeof window !== "undefined" &&
       window.localStorage.getItem("panom_hud_step_separator") === "enter"
@@ -516,6 +518,20 @@ export function QueueHud() {
             <button
               type="button"
               class="btn xs"
+              disabled={busy() || !currentStep() || Boolean(currentStep()?.isSensitive)}
+              data-testid="hud-inline-edit-btn"
+              onClick={() => {
+                const st = currentStep();
+                if (!st || st.isSensitive) return;
+                setInlineEditText(st.maskedPreview || "");
+                setInlineEditOpen((v) => !v);
+              }}
+            >
+              {t("hud.editStepBtn")}
+            </button>
+            <button
+              type="button"
+              class="btn xs"
               disabled={busy()}
               onClick={() => void runQueueAction(() => queueStepSkip())}
             >
@@ -646,6 +662,33 @@ export function QueueHud() {
               </div>
             </form>
           )}
+        </Show>
+
+        <Show when={inlineEditOpen() && currentStep() && !currentStep()?.isSensitive}>
+          <div style={{ display: "flex", gap: "4px", "align-items": "center" }}>
+            <input
+              type="text"
+              class="input"
+              style={{ flex: 1, "font-size": "11px", padding: "3px 6px" }}
+              data-testid="hud-inline-edit-input"
+              value={inlineEditText()}
+              onInput={(e) => setInlineEditText(e.currentTarget.value)}
+            />
+            <button
+              type="button"
+              class="btn xs primary"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard?.writeText(inlineEditText());
+                  setInlineEditOpen(false);
+                } catch {
+                  // Ignore clipboard error
+                }
+              }}
+            >
+              {t("common.copy")}
+            </button>
+          </div>
         </Show>
 
         <Show when={drawerOpen() && snap().steps.length > 0}>

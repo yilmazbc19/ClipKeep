@@ -19,7 +19,16 @@ interface ImageRedactModalProps {
   onToast?: (msg: string) => void;
 }
 
-type ToolMode = "solid" | "mosaic" | "crop";
+type ToolMode = "solid" | "mosaic" | "crop" | "arrow" | "box" | "step";
+
+interface AnnotationShape {
+  kind: "arrow" | "box" | "step";
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  stepNum?: number;
+}
 
 export function ImageRedactModal(props: ImageRedactModalProps) {
   let dialogEl: HTMLDialogElement | undefined;
@@ -29,6 +38,7 @@ export function ImageRedactModal(props: ImageRedactModalProps) {
   const [imgSrc, setImgSrc] = createSignal<string | null>(null);
   const [tool, setTool] = createSignal<ToolMode>("solid");
   const [redactions, setRedactions] = createSignal<ImageRedactRect[]>([]);
+  const [annotations, setAnnotations] = createSignal<AnnotationShape[]>([]);
   const [cropRect, setCropRect] = createSignal<ImageCropRect | null>(null);
   const [copyOnSave, setCopyOnSave] = createSignal(true);
   const [saving, setSaving] = createSignal(false);
@@ -54,12 +64,14 @@ export function ImageRedactModal(props: ImageRedactModalProps) {
   createEffect(() => {
     if (!props.open || !props.clipId) {
       setRedactions([]);
+      setAnnotations([]);
       setCropRect(null);
       setDragOrigin(null);
       setDragCurrent(null);
       return;
     }
     setRedactions([]);
+    setAnnotations([]);
     setCropRect(null);
     setImgSrc(props.fallbackUrl ?? null);
     const id = props.clipId;
@@ -174,6 +186,33 @@ export function ImageRedactModal(props: ImageRedactModalProps) {
     } catch {
       // Ignore release failures when pointer is already gone
     }
+    if (tool() === "step") {
+      const nextNum = annotations().filter((ann) => ann.kind === "step").length + 1;
+      setAnnotations((prev) => [
+        ...prev,
+        { kind: "step", x1: b.x, y1: b.y, x2: b.x, y2: b.y, stepNum: nextNum },
+      ]);
+      return;
+    }
+    if (tool() === "arrow") {
+      if (Math.hypot(b.x - a.x, b.y - a.y) < 8) return;
+      setAnnotations((prev) => [...prev, { kind: "arrow", x1: a.x, y1: a.y, x2: b.x, y2: b.y }]);
+      return;
+    }
+    if (tool() === "box") {
+      if (Math.abs(b.x - a.x) < 6 || Math.abs(b.y - a.y) < 6) return;
+      setAnnotations((prev) => [
+        ...prev,
+        {
+          kind: "box",
+          x1: Math.min(a.x, b.x),
+          y1: Math.min(a.y, b.y),
+          x2: Math.max(a.x, b.x),
+          y2: Math.max(a.y, b.y),
+        },
+      ]);
+      return;
+    }
     const natRect = toNaturalRect(a, b);
     if (!natRect) return;
     if (tool() === "crop") {
@@ -243,11 +282,45 @@ export function ImageRedactModal(props: ImageRedactModalProps) {
               </button>
               <button
                 type="button"
+                class={`btn xs ${tool() === "arrow" ? "primary" : ""}`}
+                data-testid="redact-tool-arrow"
+                onClick={() => setTool("arrow")}
+              >
+                {t("redact.toolArrow")}
+              </button>
+              <button
+                type="button"
+                class={`btn xs ${tool() === "box" ? "primary" : ""}`}
+                data-testid="redact-tool-box"
+                onClick={() => setTool("box")}
+              >
+                {t("redact.toolBox")}
+              </button>
+              <button
+                type="button"
+                class={`btn xs ${tool() === "step" ? "primary" : ""}`}
+                data-testid="redact-tool-step"
+                onClick={() => setTool("step")}
+              >
+                {t("redact.toolStep")}
+              </button>
+              <button
+                type="button"
                 class="btn xs"
-                disabled={redactions().length === 0 && !cropRect()}
+                disabled={redactions().length === 0 && annotations().length === 0 && !cropRect()}
                 onClick={() => {
                   if (tool() === "crop" && cropRect()) setCropRect(null);
-                  else setRedactions((prev) => prev.slice(0, -1));
+                  else if (
+                    annotations().length > 0 &&
+                    (tool() === "arrow" ||
+                      tool() === "box" ||
+                      tool() === "step" ||
+                      redactions().length === 0)
+                  ) {
+                    setAnnotations((prev) => prev.slice(0, -1));
+                  } else {
+                    setRedactions((prev) => prev.slice(0, -1));
+                  }
                 }}
               >
                 {t("redact.undoBtn")}
@@ -255,9 +328,10 @@ export function ImageRedactModal(props: ImageRedactModalProps) {
               <button
                 type="button"
                 class="btn xs"
-                disabled={redactions().length === 0 && !cropRect()}
+                disabled={redactions().length === 0 && annotations().length === 0 && !cropRect()}
                 onClick={() => {
                   setRedactions([]);
+                  setAnnotations([]);
                   setCropRect(null);
                 }}
               >
@@ -314,6 +388,79 @@ export function ImageRedactModal(props: ImageRedactModalProps) {
                     <Show when={cropRect()}>
                       {(c) => <div class="crop-rect-box" style={toDispStyle(c())} />}
                     </Show>
+                    <Show when={annotations().length > 0}>
+                      <svg
+                        aria-hidden="true"
+                        style={{
+                          position: "absolute",
+                          inset: "0",
+                          width: "100%",
+                          height: "100%",
+                          "pointer-events": "none",
+                        }}
+                      >
+                        <defs>
+                          <marker
+                            id="redact-arrowhead"
+                            markerWidth="8"
+                            markerHeight="6"
+                            refX="7"
+                            refY="3"
+                            orient="auto"
+                          >
+                            <polygon points="0 0, 8 3, 0 6" fill="#ef4444" />
+                          </marker>
+                        </defs>
+                        <For each={annotations()}>
+                          {(ann) => (
+                            <Show
+                              when={ann.kind === "arrow"}
+                              fallback={
+                                <Show
+                                  when={ann.kind === "box"}
+                                  fallback={
+                                    <g>
+                                      <circle cx={ann.x1} cy={ann.y1} r="11" fill="#ef4444" />
+                                      <text
+                                        x={ann.x1}
+                                        y={ann.y1 + 4}
+                                        fill="#ffffff"
+                                        font-size="12"
+                                        font-weight="700"
+                                        text-anchor="middle"
+                                      >
+                                        {ann.stepNum ?? 1}
+                                      </text>
+                                    </g>
+                                  }
+                                >
+                                  <rect
+                                    x={ann.x1}
+                                    y={ann.y1}
+                                    width={Math.max(1, ann.x2 - ann.x1)}
+                                    height={Math.max(1, ann.y2 - ann.y1)}
+                                    fill="none"
+                                    stroke="#ef4444"
+                                    stroke-width="2.5"
+                                    rx="4"
+                                  />
+                                </Show>
+                              }
+                            >
+                              <line
+                                x1={ann.x1}
+                                y1={ann.y1}
+                                x2={ann.x2}
+                                y2={ann.y2}
+                                stroke="#ef4444"
+                                stroke-width="2.5"
+                                marker-end="url(#redact-arrowhead)"
+                              />
+                            </Show>
+                          )}
+                        </For>
+                      </svg>
+                    </Show>
                     <Show when={activeDraftBox()}>
                       {(box) => (
                         <div
@@ -356,6 +503,84 @@ export function ImageRedactModal(props: ImageRedactModalProps) {
                   onClick={() => {
                     const src = imgSrc();
                     if (!src) return;
+                    const anns = annotations();
+                    if (anns.length > 0 && imgEl && natSize().w > 0) {
+                      try {
+                        const nw = natSize().w;
+                        const nh = natSize().h;
+                        const dw = dispSize().w || nw;
+                        const dh = dispSize().h || nh;
+                        const sx = nw / dw;
+                        const sy = nh / dh;
+                        const canvas = document.createElement("canvas");
+                        canvas.width = nw;
+                        canvas.height = nh;
+                        const ctx = canvas.getContext("2d");
+                        if (ctx) {
+                          ctx.drawImage(imgEl, 0, 0, nw, nh);
+                          ctx.strokeStyle = "#ef4444";
+                          ctx.fillStyle = "#ef4444";
+                          ctx.lineWidth = Math.max(2, Math.round(3 * sx));
+                          for (const ann of anns) {
+                            if (ann.kind === "box") {
+                              ctx.strokeRect(
+                                ann.x1 * sx,
+                                ann.y1 * sy,
+                                (ann.x2 - ann.x1) * sx,
+                                (ann.y2 - ann.y1) * sy,
+                              );
+                            } else if (ann.kind === "arrow") {
+                              const x1 = ann.x1 * sx;
+                              const y1 = ann.y1 * sy;
+                              const x2 = ann.x2 * sx;
+                              const y2 = ann.y2 * sy;
+                              ctx.beginPath();
+                              ctx.moveTo(x1, y1);
+                              ctx.lineTo(x2, y2);
+                              ctx.stroke();
+                              const ang = Math.atan2(y2 - y1, x2 - x1);
+                              const head = 14 * sx;
+                              ctx.beginPath();
+                              ctx.moveTo(x2, y2);
+                              ctx.lineTo(
+                                x2 - head * Math.cos(ang - Math.PI / 6),
+                                y2 - head * Math.sin(ang - Math.PI / 6),
+                              );
+                              ctx.lineTo(
+                                x2 - head * Math.cos(ang + Math.PI / 6),
+                                y2 - head * Math.sin(ang + Math.PI / 6),
+                              );
+                              ctx.closePath();
+                              ctx.fill();
+                            } else {
+                              const cx = ann.x1 * sx;
+                              const cy = ann.y1 * sy;
+                              const r = 12 * sx;
+                              ctx.beginPath();
+                              ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                              ctx.fill();
+                              ctx.fillStyle = "#fff";
+                              ctx.font = `bold ${Math.round(13 * sx)}px sans-serif`;
+                              ctx.textAlign = "center";
+                              ctx.textBaseline = "middle";
+                              ctx.fillText(String(ann.stepNum ?? 1), cx, cy);
+                              ctx.fillStyle = "#ef4444";
+                            }
+                          }
+                          const dataUrl = canvas.toDataURL("image/png");
+                          const a = document.createElement("a");
+                          a.href = dataUrl;
+                          a.download = `clipkeep-${props.clipId ?? "image"}.png`;
+                          document.body.appendChild(a);
+                          a.click();
+                          a.remove();
+                          props.onToast?.(t("redact.savedPngToast"));
+                          return;
+                        }
+                      } catch {
+                        // Fall back to direct download
+                      }
+                    }
                     const a = document.createElement("a");
                     a.href = src;
                     a.download = `clipkeep-${props.clipId ?? "image"}.png`;
