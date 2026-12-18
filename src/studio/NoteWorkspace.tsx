@@ -749,6 +749,7 @@ export function NoteWorkspace() {
                                         createEffect(() => syncFieldValue(el, blk.label));
                                       }}
                                       class="input"
+                                      placeholder={t("ws.purposePlaceholder")}
                                       aria-label={t("ws.blockLabelAria")}
                                       style={{ flex: "1", "min-width": "120px", height: "26px" }}
                                       onInput={(e) => {

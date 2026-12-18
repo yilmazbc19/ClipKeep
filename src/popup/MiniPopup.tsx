@@ -271,6 +271,7 @@ export function MiniPopup() {
   const [quickNoteOpen, setQuickNoteOpen] = createSignal(false);
   const [quickNoteFolderId, setQuickNoteFolderId] = createSignal("");
   const [quickNoteTitle, setQuickNoteTitle] = createSignal("");
+  const [quickNotePurpose, setQuickNotePurpose] = createSignal("");
   const [quickNoteBody, setQuickNoteBody] = createSignal("");
   const [quickNoteType, setQuickNoteType] = createSignal("text");
   const [quickNotePinned, setQuickNotePinned] = createSignal(false);
@@ -561,6 +562,7 @@ export function MiniPopup() {
     setClearConfirmOpen(false);
     setQuickNoteOpen(false);
     setQuickNoteTitle("");
+    setQuickNotePurpose("");
     setQuickNoteBody("");
     setQuickNoteTags("");
     setQuickNoteDomains("");
@@ -971,18 +973,22 @@ export function MiniPopup() {
   const scheduleHoverPreview = (n: PopNote) => {
     clearHoverPreview();
     if (isPopNoteLocked(n) || openNoteId() || inlineEditNoteId()) return;
-    const fullText = n.blocks
-      .filter((b) => canReadPopBlock(n, b))
-      .map((b) => b.value)
-      .join("\n")
-      .trim();
-    if (fullText.length <= 90 && !fullText.includes("\n")) return;
+    const defaultLabel = t("sidebar.contentBlockLabel").trim().toLowerCase();
+    const genericDefaults = new Set(["", "içerik", "content", "alan", "field", defaultLabel]);
+    const purposes: string[] = [];
+    for (const b of n.blocks) {
+      if (!canReadPopBlock(n, b)) continue;
+      const lbl = (b.label ?? "").trim();
+      if (!lbl || genericDefaults.has(lbl.toLowerCase())) continue;
+      if (!purposes.includes(lbl)) purposes.push(lbl);
+    }
+    if (purposes.length === 0) return;
+    const summary = purposes.join(" · ");
     hoverPreviewTimer = window.setTimeout(() => {
       hoverPreviewTimer = undefined;
       if (isPopNoteLocked(n) || openNoteId() || inlineEditNoteId()) return;
-      const truncated = fullText.length > 600 ? `${fullText.slice(0, 600)}…` : fullText;
-      setHoverPreview({ title: n.title, body: truncated });
-    }, 420);
+      setHoverPreview({ title: n.title, body: summary });
+    }, 1000);
   };
 
   const togglePinPopupPosition = async () => {
@@ -3399,7 +3405,7 @@ export function MiniPopup() {
             noteId: nid,
             title,
             blockType,
-            label: t("sidebar.contentBlockLabel"),
+            label: quickNotePurpose().trim() || t("sidebar.contentBlockLabel"),
             content: body,
             isLocked: effLocked,
           });
@@ -3421,7 +3427,7 @@ export function MiniPopup() {
             blocks: [
               {
                 id: `pblk-${Date.now()}`,
-                label: t("sidebar.contentBlockLabel"),
+                label: quickNotePurpose().trim() || t("sidebar.contentBlockLabel"),
                 value: body,
                 type: blockType,
                 locked: effLocked,
@@ -3439,6 +3445,7 @@ export function MiniPopup() {
         setActiveCatId(targetFolderId);
       }
       setQuickNoteTitle("");
+      setQuickNotePurpose("");
       setQuickNoteBody("");
       setQuickNoteTags("");
       setQuickNoteDomains("");
@@ -5665,6 +5672,18 @@ export function MiniPopup() {
                   }
                 }}
               />
+              <input
+                class="input"
+                data-testid="popup-quick-note-purpose"
+                style={{ height: "26px", "font-size": "11.5px" }}
+                placeholder={t("ws.purposePlaceholder")}
+                value={quickNotePurpose()}
+                onFocus={() => {
+                  if (inTauri) void setPopupSearchFocus(true);
+                }}
+                onBlur={syncPopupInputFocusOnBlur}
+                onInput={(e) => setQuickNotePurpose(e.currentTarget.value)}
+              />
               <textarea
                 ref={quickNoteBodyRef}
                 class="textarea"
@@ -7420,6 +7439,17 @@ export function MiniPopup() {
           </Show>
         </div>
 
+        <Show when={hoverPreview()}>
+          {(hp) => (
+            <div class="popup-purpose-dock" data-testid="popup-purpose-dock" role="tooltip">
+              <Show when={hp().title}>
+                <div class="popup-purpose-dock-title">💡 {hp().title}</div>
+              </Show>
+              <div class="popup-purpose-dock-text">{hp().body}</div>
+            </div>
+          )}
+        </Show>
+
         <Show when={alwaysPlainPaste() || serialPaste()}>
           <div
             data-testid="popup-mode-status-bar"
@@ -8176,17 +8206,6 @@ export function MiniPopup() {
             </div>
           </div>
         </div>
-      </Show>
-
-      <Show when={hoverPreview()}>
-        {(hp) => (
-          <div class="popup-hover-preview" data-testid="popup-hover-preview" role="tooltip">
-            <Show when={hp().title}>
-              <div class="popup-hover-preview-title">{hp().title}</div>
-            </Show>
-            <div class="popup-hover-preview-body">{hp().body}</div>
-          </div>
-        )}
       </Show>
 
       <Show when={resizingSize()}>

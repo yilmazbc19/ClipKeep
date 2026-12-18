@@ -728,12 +728,17 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
     expect(devCard).not.toBeNull();
     devCard.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
     await flushUi(460);
-    expect(host.querySelector('[data-testid="popup-hover-preview"]')?.textContent).toContain(
+    expect(host.querySelector('[data-testid="popup-purpose-dock"]')).toBeNull();
+    await flushUi(600);
+    expect(host.querySelector('[data-testid="popup-purpose-dock"]')?.textContent).toContain(
+      "Komut 1",
+    );
+    expect(host.querySelector('[data-testid="popup-purpose-dock"]')?.textContent).not.toContain(
       "git status",
     );
     devCard.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
     await flushUi(15);
-    expect(host.querySelector('[data-testid="popup-hover-preview"]')).toBeNull();
+    expect(host.querySelector('[data-testid="popup-purpose-dock"]')).toBeNull();
 
     // 29. Always Plain Paste & Serial Paste toggles persist and affect paste behavior
     const plainBtn = host.querySelector(

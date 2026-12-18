@@ -1050,4 +1050,5 @@ export const tr: LocaleDictionary = {
   "popup.subcatAddPrompt": '"{name}" içine yeni alt kategori:',
   "popup.subcatTreeBtn": "Kategori Ağacı",
   "sidebar.addSubcategory": "Alt Kategori Ekle",
+  "ws.purposePlaceholder": "💡 Ne işe yarar? (Açıklama — yapıştırılmaz)",
 };

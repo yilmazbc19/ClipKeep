@@ -16,13 +16,15 @@ ClipKeep transforms your Windows clipboard from a forgettable single-slot buffer
 | Feature | ClipKeep | Windows `Win+V` | Ditto | CopyQ |
 | :--- | :---: | :---: | :---: | :---: |
 | **Zero-Mouse Keyboard Engine (`Alt+C`)** | ✅ Full (`↑↓←→`, `Tab`, `1–9`, `Alt+1–9`, `F1/F2`) | ⚠️ Arrows + Enter | ⚠️ Basic | ⚠️ Basic |
-| **Full Category + Last-Note Memory** | ✅ Frecency + Last-Pasted Note | ❌ No | ❌ No | ❌ No |
+| **Full Category + Last-Note Memory** | ✅ Frecency + Last-Pasted Note + Window Pos/Size | ❌ No | ❌ No | ❌ No |
+| **Nested Subcategories (Infinite Tree)** | ✅ Inline Mini Pano Strip + Studio Tree | ❌ No | ❌ No | ⚠️ Flat tabs |
+| **1s Hover 2× Purpose Dock** | ✅ Large Bottom Purpose Summary | ❌ No | ❌ No | ❌ No |
 | **Local AES-256-GCM-SIV Encrypted Vault** | ✅ Argon2id + DPAPI + `zeroize` | ❌ Plain / Cloud | ⚠️ Optional SQLCipher | ❌ Plaintext |
 | **Multi-Field Notes & Tab Form Fill** | ✅ `Tab` Queue + UI Automation | ❌ No | ❌ Single clips | ⚠️ Scripting |
 | **Built-In Offline 2FA (TOTP) Vault** | ✅ Auto-match + Burn-after-paste | ❌ No | ❌ No | ❌ No |
 | **Offline Screen & Image OCR** | ✅ Native `Windows.Media.Ocr` | ❌ No | ❌ No | ⚠️ External plugin |
 | **One-Click Entity & Text Transforms** | ✅ IBAN / URL / Email / Phone + Case | ❌ No | ❌ No | ⚠️ Custom scripts |
-| **1-Click Cloud Folder Auto-Backup** | ✅ OneDrive / Google Drive / Dropbox | ❌ No | ❌ No | ❌ No |
+| **Auto-Backup on Every Change (Last 20)** | ✅ OneDrive / Drive / Local + Native Picker | ❌ No | ❌ No | ❌ No |
 | **32 Themes + 13 UI Languages** | ✅ 16 Palettes × Dark/Light | ❌ System only | ⚠️ Basic skins | ⚠️ Custom CSS |
 | **Open Source License** | ✅ GPLv3 | ❌ Proprietary | ✅ GPLv3 | ✅ GPLv3 |
 
@@ -60,7 +62,10 @@ Manage categorized multi-block notes, inspect clipboard history, edit/redact ima
 
 ### 1. Zero-Mouse Keyboard Engine (`Alt+C`)
 Designed for power users who hate reaching for the mouse:
-- **Full Memory on Open:** `Alt+C` opens directly on your **last-used category** (or highest time-decayed **frecency** category) and automatically highlights the **exact note you last pasted** there.
+- **Full Memory on Open:** `Alt+C` opens directly on your **last-used category** (or highest time-decayed **frecency** category), automatically highlights the **exact note you last pasted**, and remembers your **window position and size** (`S / M / L` or custom drag) across restarts and updates.
+- **Draggable Mini Pano & Persistent Position:** Grab the Mini Pano header to move it anywhere on screen; its position is saved automatically.
+- **Nested Subcategories:** Organize categories into multi-level subcategories. Clicking a category in Mini Pano reveals its subcategories right below it, with `+ Subcat.` for instant creation.
+- **1-Second Hover Purpose Dock (2× Readability):** Hover over any note for 1 second to display its custom *"What is this for?"* description in large, high-contrast 2× text at the bottom of Mini Pano without cluttering the list.
 - **Instant Navigation:**
   - `↑` / `↓` — Move through notes or blocks inside an open note (with smooth auto-scroll).
   - `←` / `→` — Cycle across all note categories and Clips.
@@ -104,7 +109,8 @@ Designed for power users who hate reaching for the mouse:
 - **Granular Vault Locks:** Lock entire folders, individual notes, or single secret blocks; includes recovery key generation, idle auto-lock, and automatic **Meeting Radar** locking when video calls are active.
 - **Incognito & Password Manager Protection:** Honors Windows clipboard privacy markers (`ExcludeClipboardContentFromMonitor`, `CanIncludeInClipboardHistory`) and auto-expires sensitive clips.
 - **Privacy Blur & Capture Shield:** Instant screen-blur shield (`Alt+B` / `/gizle` / eye button) plus OS-level screen-capture protection.
-- **1-Click Cloud Folder Auto-Backup:** Automatically detects installed **OneDrive**, **Google Drive**, **Dropbox**, **Documents**, and **Desktop** folders for encrypted scheduled `.panombackup` snapshots.
+- **Change-Triggered Auto-Backup (Last 20 Snapshots):** Automatically detects **OneDrive**, **Google Drive**, **Dropbox**, **Documents**, and **Desktop** (plus native Windows folder/file pickers). Whenever you add, edit, or delete a note or category, ClipKeep automatically writes an encrypted `.panombackup` snapshot and keeps the **last 20 backups**, pruning older ones automatically.
+- **Simple Manual Backup & Restore:** One-click encrypted export to your chosen writable folder (preventing Windows `Program Files` permission errors) and native `.panombackup` file picker restore.
 - **In-App Release Update Checker:** Check for new ClipKeep releases on GitHub directly from Settings (`App Updates`).
 
 ### 5. Offline OCR, QR Suite, Image Redaction & Built-In 2FA

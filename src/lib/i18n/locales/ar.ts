@@ -1029,4 +1029,5 @@ export const ar: LocaleDictionary = {
   "popup.subcatAddPrompt": 'فئة فرعية جديدة داخل "{name}":',
   "popup.subcatTreeBtn": "شجرة الفئات",
   "sidebar.addSubcategory": "إضافة فئة فرعية",
+  "ws.purposePlaceholder": "💡 ما فائدة هذه الملاحظة؟ (وصف لا يُلصق)",
 };

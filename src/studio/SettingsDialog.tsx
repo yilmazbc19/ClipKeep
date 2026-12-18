@@ -46,7 +46,11 @@ import {
   storagePreviewRetentionPurge,
   storageRestoreBackup,
   storageRunQuotaSweep,
+  systemCountAutoBackups,
+  systemDefaultBackupDir,
   systemDetectBackupPresets,
+  systemPickBackupFile,
+  systemPickBackupFolder,
   systemRunAutoBackupNow,
   systemSetAutoBackupPassword,
   systemUpdateAppearance,
@@ -132,10 +136,11 @@ export function SettingsDialog() {
   const [curVaultPwd, setCurVaultPwd] = createSignal("");
   const [newVaultPwd, setNewVaultPwd] = createSignal("");
 
-  const [backupPath, setBackupPath] = createSignal("panom_yedek.panombackup");
+  const [manualBackupDir, setManualBackupDir] = createSignal("");
   const [backupPwd, setBackupPwd] = createSignal("");
   const [autoDirInput, setAutoDirInput] = createSignal(s.appearance().autoBackupDir || "");
   const [autoPwdInput, setAutoPwdInput] = createSignal("");
+  const [autoBackupCount, setAutoBackupCount] = createSignal(0);
   const [opacityDraft, setOpacityDraft] = createSignal<number | null>(null);
   const [newIgnoredProc, setNewIgnoredProc] = createSignal("");
   const [retentionPreviewCount, setRetentionPreviewCount] = createSignal<number | null>(null);
@@ -177,6 +182,21 @@ export function SettingsDialog() {
     void systemDetectBackupPresets()
       .then((list) => setBackupPresets(list))
       .catch(() => {});
+    if (!manualBackupDir().trim()) {
+      void systemDefaultBackupDir()
+        .then((dir) => {
+          if (dir && !manualBackupDir().trim()) setManualBackupDir(dir);
+        })
+        .catch(() => {});
+    }
+    const curAutoDir = (autoDirInput() || s.appearance().autoBackupDir || "").trim();
+    if (curAutoDir) {
+      void systemCountAutoBackups(curAutoDir)
+        .then((cnt) => setAutoBackupCount(cnt))
+        .catch(() => {});
+    } else {
+      setAutoBackupCount(0);
+    }
     if (!days || days <= 0) {
       setRetentionPreviewCount(null);
       return;
@@ -1812,26 +1832,42 @@ export function SettingsDialog() {
                   <h3 class="settings-group-title">{t("settings.groupPortableBackup")}</h3>
                   <div class="settings-group">
                     <div class="setting-stack">
-                      <input
-                        class="input mono"
-                        aria-label={t("settings.backupPathAria")}
-                        value={backupPath()}
-                        onInput={(e) => setBackupPath(e.currentTarget.value)}
-                      />
-                      <input
-                        type="password"
-                        class="input"
-                        placeholder={t("settings.backupPwdPlaceholder")}
-                        value={backupPwd()}
-                        onInput={(e) => setBackupPwd(e.currentTarget.value)}
-                      />
-                      <div style={{ display: "flex", gap: "6px" }}>
+                      <span class="setting-desc">
+                        Parolanızı girip tek tıkla şifreli yedek alın veya seçtiğiniz yedekten geri
+                        yükleyin.
+                      </span>
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "8px",
+                          "align-items": "center",
+                          "flex-wrap": "wrap",
+                        }}
+                      >
+                        <input
+                          type="password"
+                          class="input"
+                          style={{ flex: "1", "min-width": "180px" }}
+                          aria-label={t("settings.backupPathAria")}
+                          placeholder={t("settings.backupPwdPlaceholder")}
+                          value={backupPwd()}
+                          onInput={(e) => setBackupPwd(e.currentTarget.value)}
+                        />
                         <button
                           type="button"
                           class="btn sm primary"
                           onClick={async () => {
                             try {
-                              const sum = await releaseExportPanombackup(backupPath(), backupPwd());
+                              const dir =
+                                manualBackupDir().trim() || (await systemDefaultBackupDir());
+                              if (dir && !manualBackupDir().trim()) setManualBackupDir(dir);
+                              const now = new Date();
+                              const pad = (n: number) => String(n).padStart(2, "0");
+                              const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+                              const sep = dir.includes("/") && !dir.includes("\\") ? "/" : "\\";
+                              const cleanDir = dir.replace(/[\\/]+$/, "");
+                              const destPath = `${cleanDir}${sep}panom_yedek_${stamp}.panombackup`;
+                              const sum = await releaseExportPanombackup(destPath, backupPwd());
                               s.toast(
                                 t("settings.exportedToast", {
                                   notes: sum.noteCount,
@@ -1850,8 +1886,15 @@ export function SettingsDialog() {
                           class="btn sm success"
                           onClick={async () => {
                             try {
+                              const dir =
+                                manualBackupDir().trim() || (await systemDefaultBackupDir());
+                              let chosen = await systemPickBackupFile(dir);
+                              if (!chosen) {
+                                if (isTauriRuntime()) return;
+                                chosen = `${dir.replace(/[\\/]+$/, "")}\\panom_yedek.panombackup`;
+                              }
                               const sum = await releaseRestorePanombackup(
-                                backupPath(),
+                                chosen,
                                 backupPwd(),
                                 "merge",
                               );
@@ -1863,6 +1906,34 @@ export function SettingsDialog() {
                           }}
                         >
                           {t("settings.restoreBtn")}
+                        </button>
+                      </div>
+                      <div
+                        style={{
+                          display: "flex",
+                          "justify-content": "space-between",
+                          "align-items": "center",
+                          gap: "8px",
+                          "padding-top": "4px",
+                          "border-top": "1px solid var(--border-subtle, rgba(255,255,255,0.08))",
+                        }}
+                      >
+                        <span class="setting-desc mono" style={{ "word-break": "break-all" }}>
+                          Kayıt yeri: {manualBackupDir() || "Belgelerim\\Panom Yedekler"}
+                        </span>
+                        <button
+                          type="button"
+                          class="btn xs"
+                          onClick={async () => {
+                            try {
+                              const picked = await systemPickBackupFolder(manualBackupDir());
+                              if (picked) setManualBackupDir(picked);
+                            } catch (e) {
+                              s.toast(formatIpcError(e));
+                            }
+                          }}
+                        >
+                          Değiştir
                         </button>
                       </div>
                     </div>
@@ -1878,77 +1949,13 @@ export function SettingsDialog() {
                           display: "flex",
                           "justify-content": "space-between",
                           "align-items": "center",
+                          gap: "12px",
                         }}
                       >
-                        <span class="setting-desc">{t("settings.autoBackupDesc")}</span>
-                        <div
-                          style={{
-                            display: "flex",
-                            gap: "4px",
-                            "align-items": "center",
-                            "flex-wrap": "wrap",
-                          }}
-                        >
-                          <span class="badge">
-                            {(s.appearance().lastAutoBackupMs ?? 0) > 0
-                              ? `${t("settings.lastAutoBackupPrefix")} ${new Intl.DateTimeFormat(
-                                  activeLanguageInfo().bcp47,
-                                  { dateStyle: "short", timeStyle: "short" },
-                                ).format(new Date(s.appearance().lastAutoBackupMs ?? 0))}`
-                              : t("settings.lastAutoBackupNever")}
-                          </span>
-                          <span
-                            class={`badge ${s.appearance().autoBackupPasswordSet ? "success" : "warn"}`}
-                          >
-                            {s.appearance().autoBackupPasswordSet
-                              ? t("settings.pwdSavedBadge")
-                              : t("settings.pwdRequiredBadge")}
-                          </span>
-                        </div>
-                      </div>
-
-                      <Show when={backupPresets().length > 0}>
-                        <div
-                          style={{
-                            display: "flex",
-                            "flex-wrap": "wrap",
-                            gap: "4px",
-                            "align-items": "center",
-                          }}
-                          data-testid="settings-backup-presets"
-                        >
-                          <For each={backupPresets()}>
-                            {(preset) => (
-                              <button
-                                type="button"
-                                class={`btn xs ${autoDirInput().trim() === preset.path ? "primary" : ""}`}
-                                data-testid={`settings-backup-preset-${preset.id}`}
-                                title={preset.path}
-                                onClick={() => setAutoDirInput(preset.path)}
-                              >
-                                {preset.isCloud ? "☁ " : "📁 "}
-                                {preset.label}
-                              </button>
-                            )}
-                          </For>
-                        </div>
-                      </Show>
-                      <input
-                        class="input mono"
-                        placeholder={t("settings.autoDirPlaceholder")}
-                        value={autoDirInput()}
-                        onInput={(e) => setAutoDirInput(e.currentTarget.value)}
-                      />
-                      <input
-                        type="password"
-                        class="input"
-                        aria-label={t("settings.autoPwdAria")}
-                        placeholder={t("settings.autoPwdPlaceholder")}
-                        value={autoPwdInput()}
-                        onInput={(e) => setAutoPwdInput(e.currentTarget.value)}
-                      />
-
-                      <div style={{ display: "flex", gap: "6px", "align-items": "center" }}>
+                        <span class="setting-desc">
+                          Her not ekleme, düzenleme veya silmede otomatik yedek alır. Klasörde
+                          sadece son 20 yedeği tutar, eskileri siler.
+                        </span>
                         <button
                           type="button"
                           class={`btn sm ${s.appearance().autoBackupEnabled ? "success" : "primary"}`}
@@ -1974,6 +1981,10 @@ export function SettingsDialog() {
                                 autoBackupEnabled: enabling,
                                 autoBackupDir: dir,
                               });
+                              if (dir) {
+                                const cnt = await systemCountAutoBackups(dir).catch(() => 0);
+                                setAutoBackupCount(cnt);
+                              }
                             } catch (e) {
                               s.toast(formatIpcError(e));
                             }
@@ -1983,9 +1994,111 @@ export function SettingsDialog() {
                             ? t("settings.autoBackupOnBtn")
                             : t("settings.autoBackupOffBtn")}
                         </button>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          "flex-wrap": "wrap",
+                          gap: "4px",
+                          "align-items": "center",
+                        }}
+                        data-testid="settings-backup-presets"
+                      >
+                        <For each={backupPresets()}>
+                          {(preset) => (
+                            <button
+                              type="button"
+                              class={`btn xs ${autoDirInput().trim() === preset.path ? "primary" : ""}`}
+                              data-testid={`settings-backup-preset-${preset.id}`}
+                              title={preset.path}
+                              onClick={() => {
+                                setAutoDirInput(preset.path);
+                                void systemCountAutoBackups(preset.path)
+                                  .then((cnt) => setAutoBackupCount(cnt))
+                                  .catch(() => {});
+                              }}
+                            >
+                              {preset.isCloud ? "☁ " : "📁 "}
+                              {preset.label}
+                            </button>
+                          )}
+                        </For>
                         <button
                           type="button"
-                          class="btn sm"
+                          class="btn xs"
+                          onClick={async () => {
+                            try {
+                              const picked = await systemPickBackupFolder(autoDirInput());
+                              if (picked) {
+                                setAutoDirInput(picked);
+                                const cnt = await systemCountAutoBackups(picked).catch(() => 0);
+                                setAutoBackupCount(cnt);
+                              }
+                            } catch (e) {
+                              s.toast(formatIpcError(e));
+                            }
+                          }}
+                        >
+                          📂 Klasör Seç
+                        </button>
+                      </div>
+
+                      <div style={{ display: "flex", gap: "8px", "flex-wrap": "wrap" }}>
+                        <input
+                          class="input mono"
+                          style={{ flex: "1", "min-width": "200px" }}
+                          placeholder={t("settings.autoDirPlaceholder")}
+                          value={autoDirInput()}
+                          onInput={(e) => setAutoDirInput(e.currentTarget.value)}
+                        />
+                        <input
+                          type="password"
+                          class="input"
+                          style={{ flex: "1", "min-width": "180px" }}
+                          aria-label={t("settings.autoPwdAria")}
+                          placeholder={
+                            s.appearance().autoBackupPasswordSet
+                              ? `${t("settings.pwdSavedBadge")} (değiştirmek için yazın)`
+                              : t("settings.autoPwdPlaceholder")
+                          }
+                          value={autoPwdInput()}
+                          onInput={(e) => setAutoPwdInput(e.currentTarget.value)}
+                        />
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          "justify-content": "space-between",
+                          "align-items": "center",
+                          gap: "8px",
+                          "flex-wrap": "wrap",
+                          "padding-top": "4px",
+                          "border-top": "1px solid var(--border-subtle, rgba(255,255,255,0.08))",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            gap: "6px",
+                            "align-items": "center",
+                            "flex-wrap": "wrap",
+                          }}
+                        >
+                          <span class="badge">
+                            {(s.appearance().lastAutoBackupMs ?? 0) > 0
+                              ? `${t("settings.lastAutoBackupPrefix")} ${new Intl.DateTimeFormat(
+                                  activeLanguageInfo().bcp47,
+                                  { dateStyle: "short", timeStyle: "short" },
+                                ).format(new Date(s.appearance().lastAutoBackupMs ?? 0))}`
+                              : t("settings.lastAutoBackupNever")}
+                          </span>
+                          <span class="badge">Klasörde {autoBackupCount()} / 20 yedek</span>
+                        </div>
+                        <button
+                          type="button"
+                          class="btn xs"
                           onClick={async () => {
                             const dir = autoDirInput().trim();
                             const newPwd = autoPwdInput().trim();
@@ -2003,6 +2116,10 @@ export function SettingsDialog() {
                               }
                               const sum = await systemRunAutoBackupNow();
                               await s.hydrateFromBackend();
+                              if (dir) {
+                                const cnt = await systemCountAutoBackups(dir).catch(() => 0);
+                                setAutoBackupCount(cnt);
+                              }
                               s.toast(t("settings.autoBackupDone", { notes: sum.noteCount }));
                             } catch (e) {
                               s.toast(formatIpcError(e));
@@ -2013,7 +2130,12 @@ export function SettingsDialog() {
                         </button>
                       </div>
                     </div>
+                  </div>
+                </div>
 
+                <div>
+                  <h3 class="settings-group-title">{t("settings.localDbBackups")}</h3>
+                  <div class="settings-group">
                     <div class="setting-row">
                       <span class="setting-label">{t("settings.localDbBackups")}</span>
                       <button

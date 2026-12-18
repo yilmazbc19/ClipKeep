@@ -1030,4 +1030,5 @@ export const ko: LocaleDictionary = {
   "popup.subcatAddPrompt": '"{name}" 내 새 하위 카테고리:',
   "popup.subcatTreeBtn": "카테고리 트리",
   "sidebar.addSubcategory": "하위 카테고리 추가",
+  "ws.purposePlaceholder": "💡 용도 설명 (붙여넣기에는 포함되지 않음)",
 };

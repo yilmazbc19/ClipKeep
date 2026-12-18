@@ -1034,4 +1034,5 @@ export const ru: LocaleDictionary = {
   "popup.subcatAddPrompt": "Новая подкатегория в «{name}»:",
   "popup.subcatTreeBtn": "Дерево категорий",
   "sidebar.addSubcategory": "Добавить подкатегорию",
+  "ws.purposePlaceholder": "💡 Для чего это? (Описание — не вставляется)",
 };

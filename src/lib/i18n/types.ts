@@ -1077,6 +1077,7 @@ export const TRANSLATION_KEYS = [
   "popup.subcatAddPrompt",
   "popup.subcatTreeBtn",
   "sidebar.addSubcategory",
+  "ws.purposePlaceholder",
 ] as const;
 
 export type TranslationKey = (typeof TRANSLATION_KEYS)[number];

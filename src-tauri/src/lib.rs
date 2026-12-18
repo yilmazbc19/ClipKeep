@@ -764,6 +764,10 @@ pub fn run(opts: LaunchOptions) {
             commands::system_set_auto_backup_password,
             commands::system_run_auto_backup_now,
             commands::system_detect_backup_presets,
+            commands::system_default_backup_dir,
+            commands::system_pick_backup_folder,
+            commands::system_pick_backup_file,
+            commands::system_count_auto_backups,
             commands::system_detect_external_data_source,
             commands::system_import_external_data_source,
             commands::release_run_security_audit,
@@ -1229,6 +1233,7 @@ fn capture_quick_note_blocking(app: &tauri::AppHandle) {
                     serde_json::json!({ "noteId": note_id, "title": title }),
                 );
             }
+            schedule_debounced_auto_backup(&app);
             tracing::info!(note_id = %note_id, "Ctrl+Alt+N ile Hızlı Not kaydedildi");
         }
         Err(err) => {
@@ -1239,21 +1244,53 @@ fn capture_quick_note_blocking(app: &tauri::AppHandle) {
 
 fn spawn_auto_backup_watcher(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(45)).await;
+        let notify = auto_backup_notify();
+        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
         loop {
-            let app_c = app.clone();
-            let _ = tauri::async_runtime::spawn_blocking(move || {
-                let _ = run_scheduled_auto_backup_if_due(&app_c, false);
-            })
-            .await;
-            tokio::time::sleep(std::time::Duration::from_mins(30)).await;
+            tokio::select! {
+                () = notify.notified() => {
+                    // Debounce rapid note/folder edits (2.5s quiet window after last change)
+                    loop {
+                        tokio::select! {
+                            () = notify.notified() => {}
+                            () = tokio::time::sleep(std::time::Duration::from_millis(2500)) => break,
+                        }
+                    }
+                    let app_c = app.clone();
+                    let _ = tauri::async_runtime::spawn_blocking(move || {
+                        let _ = run_scheduled_auto_backup_if_due(&app_c, false, true);
+                    })
+                    .await;
+                }
+                () = tokio::time::sleep(std::time::Duration::from_mins(30)) => {
+                    let app_c = app.clone();
+                    let _ = tauri::async_runtime::spawn_blocking(move || {
+                        let _ = run_scheduled_auto_backup_if_due(&app_c, false, false);
+                    })
+                    .await;
+                }
+            }
         }
     });
+}
+
+fn auto_backup_notify() -> &'static tokio::sync::Notify {
+    static NOTIFY: std::sync::OnceLock<tokio::sync::Notify> = std::sync::OnceLock::new();
+    NOTIFY.get_or_init(tokio::sync::Notify::new)
+}
+
+pub(crate) fn schedule_debounced_auto_backup(app: &tauri::AppHandle) {
+    if let Some(st) = app.try_state::<AppState>()
+        && st.system_runtime.appearance().auto_backup_enabled
+    {
+        auto_backup_notify().notify_one();
+    }
 }
 
 pub(crate) fn run_scheduled_auto_backup_if_due(
     app: &tauri::AppHandle,
     force: bool,
+    on_change: bool,
 ) -> PanomResult<Option<crate::storage::backup::PanomBackupSummary>> {
     let st = app
         .try_state::<AppState>()
@@ -1280,7 +1317,11 @@ pub(crate) fn run_scheduled_auto_backup_if_due(
     )
     .unwrap_or(0);
     let one_day_ms = 24_i64 * 60 * 60 * 1000;
-    if !force && cfg.last_auto_backup_ms > 0 && now_ms.saturating_sub(cfg.last_auto_backup_ms) < one_day_ms {
+    if !force
+        && !on_change
+        && cfg.last_auto_backup_ms > 0
+        && now_ms.saturating_sub(cfg.last_auto_backup_ms) < one_day_ms
+    {
         return Ok(None);
     }
     let diag = engine.diagnostics();
@@ -1311,21 +1352,36 @@ pub(crate) fn run_scheduled_auto_backup_if_due(
             let _ = app.emit("panom://appearance-updated", &saved);
         }
     }
-    prune_old_auto_backups(&dir, 7);
+    prune_old_auto_backups(&dir, 20);
     tracing::info!(
         path = %dest.display(),
         notes = summary.note_count,
         force,
+        on_change,
         "Otomatik yerel yedek alındı"
     );
     Ok(Some(summary))
+}
+
+pub(crate) fn count_auto_backups_in_dir(dir: &std::path::Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with("panom_auto_") && n.ends_with(".panombackup"))
+        })
+        .count()
 }
 
 fn prune_old_auto_backups(dir: &std::path::Path, keep: usize) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut backups: Vec<std::path::PathBuf> = entries
+    let mut backups: Vec<(u128, std::path::PathBuf)> = entries
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter(|p| {
@@ -1333,10 +1389,19 @@ fn prune_old_auto_backups(dir: &std::path::Path, keep: usize) {
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.starts_with("panom_auto_") && n.ends_with(".panombackup"))
         })
+        .map(|p| {
+            let ts = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.strip_prefix("panom_auto_"))
+                .and_then(|s| s.parse::<u128>().ok())
+                .unwrap_or(0);
+            (ts, p)
+        })
         .collect();
-    backups.sort();
+    backups.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     while backups.len() > keep {
-        let oldest = backups.remove(0);
+        let (_, oldest) = backups.remove(0);
         let _ = std::fs::remove_file(oldest);
     }
 }

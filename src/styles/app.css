@@ -1591,46 +1591,36 @@ dialog.modal-backdrop {
   border-color: var(--accent);
 }
 
-.popup-hover-preview {
-  position: fixed;
-  left: 14px;
-  right: 14px;
-  bottom: 42px;
-  max-height: 180px;
-  overflow: hidden;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgb(var(--bg-elevated-rgb) / 0.96);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
-  backdrop-filter: blur(14px);
-  pointer-events: none;
-  z-index: 55;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  animation: fadeInScale 0.14s var(--ease-out);
+.popup-purpose-dock {
+  flex-shrink: 0;
+  border-top: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 16%, rgb(var(--bg-elevated-rgb) / 0.96)),
+    rgb(var(--bg-surface-rgb) / 0.98)
+  );
+  padding: 10px 14px 12px;
+  box-shadow: 0 -10px 26px rgba(0, 0, 0, 0.28);
+  animation: fadeInScale 0.16s var(--ease-out);
 }
 
-.popup-hover-preview-title {
+.popup-purpose-dock-title {
   font-size: 11px;
   font-weight: 700;
   color: var(--accent);
+  margin-bottom: 4px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.popup-hover-preview-body {
-  font-size: 11.5px;
-  line-height: 1.45;
+.popup-purpose-dock-text {
+  font-size: 23px;
+  line-height: 1.28;
+  font-weight: 700;
   color: var(--text-primary);
-  white-space: pre-wrap;
   word-break: break-word;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 7;
-  -webkit-box-orient: vertical;
+  letter-spacing: -0.015em;
 }
 
 .popup-resize-hud {

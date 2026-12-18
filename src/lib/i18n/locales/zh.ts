@@ -1027,4 +1027,5 @@ export const zh: LocaleDictionary = {
   "popup.subcatAddPrompt": "在“{name}”内新建子分类：",
   "popup.subcatTreeBtn": "分类树",
   "sidebar.addSubcategory": "添加子分类",
+  "ws.purposePlaceholder": "💡 用途说明（不会一起粘贴）",
 };

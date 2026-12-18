@@ -1034,4 +1034,5 @@ export const ja: LocaleDictionary = {
   "popup.subcatAddPrompt": "「{name}」内の新しいサブカテゴリ:",
   "popup.subcatTreeBtn": "カテゴリツリー",
   "sidebar.addSubcategory": "サブカテゴリを追加",
+  "ws.purposePlaceholder": "💡 用途・説明（貼り付け時には含まれません）",
 };

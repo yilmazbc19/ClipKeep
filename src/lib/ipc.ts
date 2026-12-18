@@ -5863,6 +5863,38 @@ export interface BackupFolderPreset {
   isCloud: boolean;
 }
 
+export async function systemDefaultBackupDir(): Promise<string> {
+  if (!isTauriRuntime()) {
+    return "C:\\Users\\Demo\\Documents\\Panom Yedekler";
+  }
+  return invoke<string>("system_default_backup_dir");
+}
+
+export async function systemPickBackupFolder(initialDir?: string): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return initialDir?.trim() || "C:\\Users\\Demo\\Documents\\Panom Yedekler";
+  }
+  return invoke<string | null>("system_pick_backup_folder", {
+    initialDir: initialDir?.trim() || null,
+  });
+}
+
+export async function systemPickBackupFile(initialDir?: string): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<string | null>("system_pick_backup_file", {
+    initialDir: initialDir?.trim() || null,
+  });
+}
+
+export async function systemCountAutoBackups(dir: string): Promise<number> {
+  if (!isTauriRuntime()) {
+    return 3;
+  }
+  return invoke<number>("system_count_auto_backups", { dir });
+}
+
 export async function systemDetectBackupPresets(): Promise<BackupFolderPreset[]> {
   if (!isTauriRuntime()) {
     return [

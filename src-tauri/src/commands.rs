@@ -996,6 +996,7 @@ pub async fn storage_create_note_from_clips(
     if !app.webview_windows().is_empty() {
         let _ = app.emit("panom://notes-updated", &note_id);
     }
+    crate::schedule_debounced_auto_backup(&app);
     Ok(note_id)
 }
 
@@ -1468,6 +1469,7 @@ pub async fn storage_create_folder(
     if !app.webview_windows().is_empty() {
         let _ = app.emit("panom://notes-updated", ());
     }
+    crate::schedule_debounced_auto_backup(&app);
     Ok(id)
 }
 
@@ -1557,8 +1559,11 @@ pub async fn storage_delete_folder(
     })
     .await
     .map_err(|e| PanomError::Database(e.to_string()))??;
-    if ok && !app.webview_windows().is_empty() {
-        let _ = app.emit("panom://notes-updated", ());
+    if ok {
+        if !app.webview_windows().is_empty() {
+            let _ = app.emit("panom://notes-updated", ());
+        }
+        crate::schedule_debounced_auto_backup(&app);
     }
     Ok(ok)
 }
@@ -2340,8 +2345,11 @@ pub async fn storage_update_folder(
     })
     .await
     .map_err(|e| PanomError::Database(e.to_string()))??;
-    if ok && !app.webview_windows().is_empty() {
-        let _ = app.emit("panom://notes-updated", ());
+    if ok {
+        if !app.webview_windows().is_empty() {
+            let _ = app.emit("panom://notes-updated", ());
+        }
+        crate::schedule_debounced_auto_backup(&app);
     }
     Ok(ok)
 }
@@ -2361,6 +2369,7 @@ pub async fn storage_reorder_folders(
     if !app.webview_windows().is_empty() {
         let _ = app.emit("panom://notes-updated", ());
     }
+    crate::schedule_debounced_auto_backup(&app);
     Ok(())
 }
 
@@ -2432,6 +2441,7 @@ pub async fn notes_upsert(
     if !app.webview_windows().is_empty() {
         let _ = app.emit("panom://notes-updated", &id);
     }
+    crate::schedule_debounced_auto_backup(&app);
     Ok(id)
 }
 
@@ -2462,8 +2472,11 @@ pub async fn notes_delete(
             Some(&app),
         );
     }
-    if deleted && !app.webview_windows().is_empty() {
-        let _ = app.emit("panom://notes-updated", ());
+    if deleted {
+        if !app.webview_windows().is_empty() {
+            let _ = app.emit("panom://notes-updated", ());
+        }
+        crate::schedule_debounced_auto_backup(&app);
     }
     Ok(deleted)
 }
@@ -2480,8 +2493,11 @@ pub async fn notes_trash(
     let trashed = tauri::async_runtime::spawn_blocking(move || engine.trash_note(&id))
         .await
         .map_err(|e| PanomError::Database(e.to_string()))??;
-    if trashed && !app.webview_windows().is_empty() {
-        let _ = app.emit("panom://notes-updated", ());
+    if trashed {
+        if !app.webview_windows().is_empty() {
+            let _ = app.emit("panom://notes-updated", ());
+        }
+        crate::schedule_debounced_auto_backup(&app);
     }
     Ok(trashed)
 }
@@ -2498,8 +2514,11 @@ pub async fn notes_restore_trashed(
     let restored = tauri::async_runtime::spawn_blocking(move || engine.restore_trashed_note(&id))
         .await
         .map_err(|e| PanomError::Database(e.to_string()))??;
-    if restored && !app.webview_windows().is_empty() {
-        let _ = app.emit("panom://notes-updated", ());
+    if restored {
+        if !app.webview_windows().is_empty() {
+            let _ = app.emit("panom://notes-updated", ());
+        }
+        crate::schedule_debounced_auto_backup(&app);
     }
     Ok(restored)
 }
@@ -2527,8 +2546,11 @@ pub async fn notes_empty_trash(
     let purged = tauri::async_runtime::spawn_blocking(move || engine.empty_trash())
         .await
         .map_err(|e| PanomError::Database(e.to_string()))??;
-    if purged > 0 && !app.webview_windows().is_empty() {
-        let _ = app.emit("panom://notes-updated", ());
+    if purged > 0 {
+        if !app.webview_windows().is_empty() {
+            let _ = app.emit("panom://notes-updated", ());
+        }
+        crate::schedule_debounced_auto_backup(&app);
     }
     Ok(purged)
 }
@@ -2658,6 +2680,7 @@ pub async fn notes_create_from_template(
     if !app.webview_windows().is_empty() {
         let _ = app.emit("panom://notes-updated", &nid);
     }
+    crate::schedule_debounced_auto_backup(&app);
     Ok(nid)
 }
 
@@ -4028,6 +4051,7 @@ pub async fn transforms_save_quick_note(
     if !app.webview_windows().is_empty() {
         let _ = app.emit("panom://notes-updated", &note_id);
     }
+    crate::schedule_debounced_auto_backup(&app);
     Ok(note_id)
 }
 
@@ -5584,11 +5608,139 @@ pub async fn system_run_auto_backup_now(
 ) -> PanomResult<crate::storage::backup::PanomBackupSummary> {
     let app_clone = app.clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
-        crate::run_scheduled_auto_backup_if_due(&app_clone, true)
+        crate::run_scheduled_auto_backup_if_due(&app_clone, true, false)
     })
     .await
     .map_err(|e| PanomError::Database(e.to_string()))??;
     res.ok_or_else(|| PanomError::Config("Otomatik yedekleme çalıştırılamadı".to_owned()))
+}
+
+fn default_user_backup_dir() -> std::path::PathBuf {
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(std::path::PathBuf::from);
+    if let Some(h) = home {
+        let docs = h.join("Documents");
+        if docs.is_dir() {
+            return docs.join("Panom Yedekler");
+        }
+        return h.join("Panom Yedekler");
+    }
+    std::env::temp_dir().join("Panom Yedekler")
+}
+
+#[tauri::command]
+pub fn system_default_backup_dir() -> String {
+    default_user_backup_dir().to_string_lossy().into_owned()
+}
+
+#[tauri::command]
+pub fn system_count_auto_backups(dir: String) -> usize {
+    let trimmed = dir.trim();
+    if trimmed.is_empty() {
+        return 0;
+    }
+    crate::count_auto_backups_in_dir(std::path::Path::new(trimmed))
+}
+
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn win32_pick_path(pick_folder: bool, initial_dir: Option<&str>) -> PanomResult<Option<String>> {
+    use windows::Win32::System::Com::{
+        CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance,
+        CoInitializeEx, CoTaskMemFree, CoUninitialize,
+    };
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::Win32::UI::Shell::{
+        FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
+        IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
+    };
+    use windows::core::{HSTRING, PCWSTR};
+
+    unsafe {
+        let hr_init = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        let should_uninit = hr_init.is_ok();
+        let res = (|| -> PanomResult<Option<String>> {
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)
+                    .map_err(|e| PanomError::Config(format!("Klasör/dosya seçici açılamadı: {e}")))?;
+            let mut opts = dialog
+                .GetOptions()
+                .map_err(|e| PanomError::Config(e.to_string()))?;
+            opts |= FOS_FORCEFILESYSTEM;
+            if pick_folder {
+                opts |= FOS_PICKFOLDERS;
+            } else {
+                opts |= FOS_FILEMUSTEXIST;
+                let name = HSTRING::from("Panom Yedek (.panombackup)");
+                let spec = HSTRING::from("*.panombackup");
+                let filters = [COMDLG_FILTERSPEC {
+                    pszName: PCWSTR(name.as_ptr()),
+                    pszSpec: PCWSTR(spec.as_ptr()),
+                }];
+                let _ = dialog.SetFileTypes(&filters);
+            }
+            dialog
+                .SetOptions(opts)
+                .map_err(|e| PanomError::Config(e.to_string()))?;
+
+            if let Some(dir) = initial_dir.map(str::trim).filter(|s| !s.is_empty()) {
+                let p = std::path::Path::new(dir);
+                if p.is_dir() {
+                    let hdir = HSTRING::from(dir);
+                    if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&hdir, None) {
+                        let _ = dialog.SetFolder(&item);
+                    }
+                }
+            }
+
+            if dialog.Show(None).is_err() {
+                return Ok(None);
+            }
+            let item = dialog
+                .GetResult()
+                .map_err(|e| PanomError::Config(e.to_string()))?;
+            let pwstr = item
+                .GetDisplayName(SIGDN_FILESYSPATH)
+                .map_err(|e| PanomError::Config(e.to_string()))?;
+            let path_str = pwstr.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(pwstr.as_ptr().cast()));
+            if path_str.trim().is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(path_str))
+            }
+        })();
+        if should_uninit {
+            CoUninitialize();
+        }
+        res
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn win32_pick_path(_pick_folder: bool, _initial_dir: Option<&str>) -> PanomResult<Option<String>> {
+    Ok(None)
+}
+
+#[tauri::command]
+pub async fn system_pick_backup_folder(
+    initial_dir: Option<String>,
+) -> PanomResult<Option<String>> {
+    let dir_owned = initial_dir;
+    tauri::async_runtime::spawn_blocking(move || win32_pick_path(true, dir_owned.as_deref()))
+        .await
+        .map_err(|e| PanomError::Config(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn system_pick_backup_file(
+    initial_dir: Option<String>,
+) -> PanomResult<Option<String>> {
+    let dir_owned = initial_dir;
+    tauri::async_runtime::spawn_blocking(move || win32_pick_path(false, dir_owned.as_deref()))
+        .await
+        .map_err(|e| PanomError::Config(e.to_string()))?
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -5850,10 +6002,33 @@ pub async fn release_export_panombackup(
         .storage_engine_handle()
         .ok_or_else(|| PanomError::Database("StorageEngine başlatılmadı".to_owned()))?;
     let pw = zeroize::Zeroizing::new(password);
-    let path = std::path::PathBuf::from(dest_path.trim());
-    tauri::async_runtime::spawn_blocking(move || engine.export_panombackup(&path, &pw))
-        .await
-        .map_err(|e| PanomError::Database(e.to_string()))?
+    let trimmed = dest_path.trim();
+    let raw_path = if trimmed.is_empty() {
+        default_user_backup_dir().join("panom_yedek.panombackup")
+    } else {
+        let p = std::path::PathBuf::from(trimmed);
+        if p.is_relative() {
+            default_user_backup_dir().join(p)
+        } else if p.is_dir() {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis());
+            p.join(format!("panom_yedek_{now_ms}.panombackup"))
+        } else {
+            p
+        }
+    };
+    let path = raw_path;
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent).map_err(PanomError::Io)?;
+        }
+        engine.export_panombackup(&path, &pw)
+    })
+    .await
+    .map_err(|e| PanomError::Database(e.to_string()))?
 }
 
 #[tauri::command]

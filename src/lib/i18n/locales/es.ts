@@ -1038,4 +1038,5 @@ export const es: LocaleDictionary = {
   "popup.subcatAddPrompt": 'Nueva subcategoría en "{name}":',
   "popup.subcatTreeBtn": "Árbol de categorías",
   "sidebar.addSubcategory": "Añadir subcategoría",
+  "ws.purposePlaceholder": "💡 ¿Para qué sirve? (Descripción — no se pega)",
 };

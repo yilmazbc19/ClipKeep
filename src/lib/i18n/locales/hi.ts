@@ -1028,4 +1028,5 @@ export const hi: LocaleDictionary = {
   "popup.subcatAddPrompt": '"{name}" के अंदर नई उप-श्रेणी:',
   "popup.subcatTreeBtn": "श्रेणी वृक्ष",
   "sidebar.addSubcategory": "उप-श्रेणी जोड़ें",
+  "ws.purposePlaceholder": "💡 यह किस काम आता है? (विवरण — पेस्ट नहीं होगा)",
 };
