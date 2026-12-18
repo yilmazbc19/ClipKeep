@@ -5959,7 +5959,7 @@ export async function systemDownloadAndInstallUpdate(
   return invoke<boolean>("system_download_and_install_update", { preferTarget });
 }
 
-export const APP_VERSION = "0.1.9";
+export const APP_VERSION = "0.1.10";
 
 function compareSemver(a: string, b: string): number {
   const pa = a
