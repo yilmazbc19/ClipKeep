@@ -5922,7 +5922,7 @@ export interface ReleaseCheckResult {
   releaseUrl: string;
 }
 
-export const APP_VERSION = "0.1.3";
+export const APP_VERSION = "0.1.4";
 
 function compareSemver(a: string, b: string): number {
   const pa = a
@@ -5941,6 +5941,21 @@ function compareSemver(a: string, b: string): number {
 }
 
 export async function checkLatestGithubRelease(): Promise<ReleaseCheckResult> {
+  if (isTauriRuntime()) {
+    const res = await invoke<{
+      currentVersion: string;
+      latestVersion: string;
+      hasUpdate: boolean;
+      installing: boolean;
+      releaseUrl: string;
+    }>("system_check_and_install_update", { force: true });
+    return {
+      currentVersion: res.currentVersion,
+      latestVersion: res.latestVersion,
+      hasUpdate: res.hasUpdate,
+      releaseUrl: res.releaseUrl,
+    };
+  }
   const res = await fetch("https://api.github.com/repos/yilmazbc19/ClipKeep/releases/latest", {
     headers: { Accept: "application/vnd.github+json" },
     signal: AbortSignal.timeout(5000),

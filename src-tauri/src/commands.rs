@@ -5743,6 +5743,20 @@ pub async fn system_pick_backup_file(
         .map_err(|e| PanomError::Config(e.to_string()))?
 }
 
+#[tauri::command]
+pub async fn system_check_and_install_update(
+    app: AppHandle,
+    force: Option<bool>,
+) -> PanomResult<crate::updater::AutoUpdateCheckResult> {
+    let app_clone = app.clone();
+    let force_val = force.unwrap_or(true);
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::updater::check_and_maybe_install(&app_clone, force_val)
+    })
+    .await
+    .map_err(|e| PanomError::Config(e.to_string()))?
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupFolderPreset {

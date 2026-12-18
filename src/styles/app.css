@@ -1347,7 +1347,7 @@ dialog.modal-backdrop {
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   padding: 5px 7px;
   border-radius: 12px;
   background: linear-gradient(
@@ -1359,12 +1359,29 @@ dialog.modal-backdrop {
   box-shadow:
     0 10px 24px -8px color-mix(in srgb, var(--accent) 34%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
-.popup-sub-rail::-webkit-scrollbar {
+.popup-sub-scroll {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-behavior: smooth;
+}
+
+.popup-sub-scroll::-webkit-scrollbar {
   display: none;
+}
+
+.popup-sub-scroll-btn {
+  flex-shrink: 0;
+  width: 20px;
+  height: 22px;
+  font-size: 14px;
+  line-height: 1;
 }
 
 .popup-tree-btn {

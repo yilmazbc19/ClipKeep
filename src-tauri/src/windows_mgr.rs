@@ -228,6 +228,7 @@ pub fn show_popup_at(app: &AppHandle, anchor: AnchorSource, target_hwnd: isize) 
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     // Advance generation before showing so a concurrent reaper tick cannot destroy this window.
     state.clear_popup_hidden_mark();
+    crate::updater::maybe_check_on_popup_open(app.clone());
 
     let win = if let Some(existing) = app.get_webview_window(LABEL_POPUP) {
         let locale = state.ui_locale();

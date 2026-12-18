@@ -21,6 +21,7 @@ pub mod system_win32;
 mod totp;
 mod transforms;
 pub mod tray_mgr;
+mod updater;
 mod win32_backdrop;
 mod windows_mgr;
 
@@ -421,6 +422,7 @@ pub fn run(opts: LaunchOptions) {
             init_app_engines(app);
             spawn_vault_autolock_watcher(app.handle().clone());
             spawn_auto_backup_watcher(app.handle().clone());
+            updater::spawn_auto_update_watcher(app.handle().clone());
 
             if show_studio {
                 windows_mgr::open_manager(app.handle())
@@ -768,6 +770,7 @@ pub fn run(opts: LaunchOptions) {
             commands::system_pick_backup_folder,
             commands::system_pick_backup_file,
             commands::system_count_auto_backups,
+            commands::system_check_and_install_update,
             commands::system_detect_external_data_source,
             commands::system_import_external_data_source,
             commands::release_run_security_audit,
