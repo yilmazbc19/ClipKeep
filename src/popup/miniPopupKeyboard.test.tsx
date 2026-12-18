@@ -839,17 +839,19 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
     expect(moveCalls.length).toBeGreaterThanOrEqual(1);
     expect(pinnedPosCalls.some((c) => c.pinned === true)).toBe(true);
 
-    // 35. Nested subcategories: breadcrumb, tree popover, dive-in, and Backspace up-navigation
-    const depthBox = host.querySelector('[data-testid="popup-depth-box"]');
-    expect(depthBox).not.toBeNull();
+    // 35. Nested subcategories: sleek sub-rail, tree popover, dive-in, and Backspace up-navigation
+    const subRailWrap = host.querySelector('[data-testid="popup-sub-rail-wrap"]');
+    expect(subRailWrap).not.toBeNull();
     (
       host.querySelector('[data-testid="popup-subcat-chip-sub-cust"]') as HTMLButtonElement
     )?.click();
     await flushUi(25);
-    expect(host.querySelector('[data-testid="popup-crumb-sub-cust"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="popup-sub-back-btn"]')?.textContent).toContain("İş");
     (host.querySelector('[data-testid="popup-subcat-chip-sub-vip"]') as HTMLButtonElement)?.click();
     await flushUi(25);
-    expect(host.querySelector('[data-testid="popup-crumb-sub-vip"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="popup-sub-back-btn"]')?.textContent).toContain(
+      "Müşteriler",
+    );
 
     // Tree popover lists full nested hierarchy
     (host.querySelector('[data-testid="popup-subcat-tree-btn"]') as HTMLButtonElement)?.click();
@@ -862,8 +864,7 @@ describe("MiniPopup Zero-Mouse Keyboard Navigation", () => {
     // Backspace goes up one level from sub-vip to sub-cust
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
     await flushUi(25);
-    expect(host.querySelector('[data-testid="popup-crumb-sub-vip"]')).toBeNull();
-    expect(host.querySelector('[data-testid="popup-crumb-sub-cust"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="popup-sub-back-btn"]')?.textContent).toContain("İş");
 
     // Top-bar + Alt Kat. button opens inline subcategory creator even on root categories
     expect(host.querySelector('[data-testid="popup-top-subcat-btn"]')).not.toBeNull();

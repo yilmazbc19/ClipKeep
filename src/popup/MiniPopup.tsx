@@ -604,6 +604,8 @@ export function MiniPopup() {
   };
 
   let catStripRef: HTMLDivElement | undefined;
+  let catRowWrapRef: HTMLDivElement | undefined;
+  const [subPointerLeft, setSubPointerLeft] = createSignal(64);
   let searchInputRef: HTMLInputElement | undefined;
   let unlockInputRef: HTMLInputElement | undefined;
   let lastBackendFolders: FolderRecord[] = [];
@@ -2515,6 +2517,27 @@ export function MiniPopup() {
     const cid = activeCatId();
     if (!cid || cid === "pano") return [];
     return getFolderPath(categories(), cid);
+  });
+
+  const activeParentCat = createMemo(() => {
+    const cur = categories().find((c) => c.id === activeCatId());
+    if (!cur?.parentId) return null;
+    return categories().find((c) => c.id === cur.parentId) ?? null;
+  });
+
+  createEffect(() => {
+    const rootId = activeRootCatId();
+    if (!rootId || rootId === "pano" || categories().length === 0) return;
+    requestAnimationFrame(() => {
+      if (!catRowWrapRef || !catStripRef) return;
+      const chip = catStripRef.querySelector<HTMLElement>(".cat-chip.active");
+      if (!chip) return;
+      const wrapRect = catRowWrapRef.getBoundingClientRect();
+      const chipRect = chip.getBoundingClientRect();
+      if (wrapRect.width <= 0) return;
+      const center = chipRect.left - wrapRect.left + chipRect.width / 2;
+      setSubPointerLeft(Math.max(20, Math.min(wrapRect.width - 20, Math.round(center))));
+    });
   });
 
   const activeChildFolders = createMemo(() => {
@@ -4928,7 +4951,7 @@ export function MiniPopup() {
             </div>
           </div>
 
-          <div class="cat-strip-wrap">
+          <div class="cat-strip-wrap" ref={catRowWrapRef}>
             <button
               type="button"
               class="btn-icon"
@@ -5068,8 +5091,17 @@ export function MiniPopup() {
                 subcatCreateOpen())
             }
           >
-            <div class="popup-depth-box" data-testid="popup-depth-box">
-              <div class="popup-breadcrumb-row">
+            <div
+              class="popup-sub-rail-wrap"
+              data-testid="popup-sub-rail-wrap"
+              data-folder-tone={folderToneForCat(activeRootCatId())}
+            >
+              <span
+                class="popup-sub-pointer"
+                aria-hidden="true"
+                style={{ left: `${subPointerLeft()}px` }}
+              />
+              <div class="popup-sub-rail" data-testid="popup-subcat-strip">
                 <button
                   type="button"
                   class={`popup-tree-btn ${subcatTreeOpen() ? "active" : ""}`}
@@ -5080,75 +5112,58 @@ export function MiniPopup() {
                 >
                   <SfIcon name="folder" size={11} />
                 </button>
-                <For each={activeFolderPath()}>
-                  {(node, idx) => (
-                    <>
-                      <Show when={idx() > 0}>
-                        <span class="popup-crumb-sep" aria-hidden="true">
+                <Show when={activeParentCat()}>
+                  {(parent) => (
+                    <button
+                      type="button"
+                      class="popup-sub-back-btn"
+                      data-testid="popup-sub-back-btn"
+                      onClick={() => {
+                        setActiveCatId(parent().id);
+                        setSelectedIdx(0);
+                        setSubcatTreeOpen(false);
+                      }}
+                    >
+                      ‹ {parent().name}
+                    </button>
+                  )}
+                </Show>
+                <Show when={activeChildFolders().length > 0 || activeParentCat()}>
+                  <span class="popup-subcat-chip active">
+                    <span>
+                      {activeParentCat()
+                        ? `${categories().find((c) => c.id === activeCatId())?.name ?? ""} (${t("popup.subcatAll")})`
+                        : t("popup.subcatAll")}
+                    </span>
+                    <span class="popup-subcat-count">{countNotesRecursive(activeCatId())}</span>
+                  </span>
+                </Show>
+                <For each={activeChildFolders()}>
+                  {(ch) => (
+                    <button
+                      type="button"
+                      class="popup-subcat-chip"
+                      data-testid={`popup-subcat-chip-${ch.id}`}
+                      onClick={() => {
+                        setActiveCatId(ch.id);
+                        setSelectedIdx(0);
+                        setSubcatTreeOpen(false);
+                      }}
+                    >
+                      <span>{ch.name}</span>
+                      <span class="popup-subcat-count">{countNotesRecursive(ch.id)}</span>
+                      <Show when={getDirectChildFolders(categories(), ch.id).length > 0}>
+                        <span aria-hidden="true" style={{ opacity: "0.65" }}>
                           ›
                         </span>
                       </Show>
-                      <button
-                        type="button"
-                        class={`popup-crumb-btn ${node.id === activeCatId() ? "current" : ""}`}
-                        data-testid={`popup-crumb-${node.id}`}
-                        onClick={() => {
-                          setActiveCatId(node.id);
-                          setSelectedIdx(0);
-                          setSubcatTreeOpen(false);
-                        }}
-                      >
-                        {node.name}
-                      </button>
-                    </>
+                    </button>
                   )}
                 </For>
-                <button
-                  type="button"
-                  class="popup-subcat-add-btn"
-                  data-testid="popup-subcat-add-btn"
-                  onClick={() => {
-                    setSubcatCreateOpen((v) => !v);
-                    setSubcatTreeOpen(false);
-                  }}
-                >
-                  {t("popup.subcatAddBtn")}
-                </button>
               </div>
 
-              <Show when={activeChildFolders().length > 0}>
-                <div class="popup-subcat-strip" data-testid="popup-subcat-strip">
-                  <span class="popup-subcat-chip active">
-                    <span>{t("popup.subcatAll")}</span>
-                    <span class="popup-subcat-count">{countNotesRecursive(activeCatId())}</span>
-                  </span>
-                  <For each={activeChildFolders()}>
-                    {(ch) => (
-                      <button
-                        type="button"
-                        class="popup-subcat-chip"
-                        data-testid={`popup-subcat-chip-${ch.id}`}
-                        onClick={() => {
-                          setActiveCatId(ch.id);
-                          setSelectedIdx(0);
-                          setSubcatTreeOpen(false);
-                        }}
-                      >
-                        <span>{ch.name}</span>
-                        <span class="popup-subcat-count">{countNotesRecursive(ch.id)}</span>
-                        <Show when={getDirectChildFolders(categories(), ch.id).length > 0}>
-                          <span aria-hidden="true" style={{ opacity: "0.6" }}>
-                            ›
-                          </span>
-                        </Show>
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </Show>
-
               <Show when={subcatCreateOpen()}>
-                <div style={{ display: "flex", gap: "4px", "margin-top": "2px" }}>
+                <div style={{ display: "flex", gap: "4px", "margin-top": "5px" }}>
                   <input
                     type="text"
                     class="input"

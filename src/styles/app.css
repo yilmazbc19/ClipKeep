@@ -1321,26 +1321,49 @@ dialog.modal-backdrop {
   flex-direction: column;
 }
 
-.popup-depth-box {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.popup-sub-rail-wrap {
+  position: relative;
   margin-top: 6px;
-  padding: 5px 7px;
-  border-radius: 10px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
+  animation: fadeInScale 0.16s var(--ease-out);
 }
 
-.popup-breadcrumb-row {
+.popup-sub-pointer {
+  position: absolute;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  transform: translateX(-50%) rotate(45deg);
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg-elevated));
+  border-left: 1.5px solid color-mix(in srgb, var(--accent) 62%, transparent);
+  border-top: 1.5px solid color-mix(in srgb, var(--accent) 62%, transparent);
+  box-shadow: -2px -2px 8px color-mix(in srgb, var(--accent) 26%, transparent);
+  z-index: 3;
+  transition: left 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+
+.popup-sub-rail {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
+  padding: 5px 7px;
+  border-radius: 12px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 16%, rgb(var(--bg-elevated-rgb) / 0.94)),
+    color-mix(in srgb, var(--accent) 7%, rgb(var(--bg-surface-rgb) / 0.92))
+  );
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  box-shadow:
+    0 10px 24px -8px color-mix(in srgb, var(--accent) 34%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.popup-breadcrumb-row::-webkit-scrollbar {
+.popup-sub-rail::-webkit-scrollbar {
   display: none;
 }
 
@@ -1348,13 +1371,14 @@ dialog.modal-backdrop {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 2px 5px;
-  border-radius: 6px;
+  padding: 3px 6px;
+  border-radius: 8px;
   border: 1px solid var(--border-subtle);
-  background: var(--bg-elevated);
+  background: rgba(255, 255, 255, 0.06);
   color: var(--text-secondary);
   cursor: pointer;
   flex-shrink: 0;
+  transition: all 0.14s ease;
 }
 
 .popup-tree-btn.active,
@@ -1363,91 +1387,69 @@ dialog.modal-backdrop {
   color: var(--text-primary);
 }
 
-.popup-crumb-btn {
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 5px;
-  border-radius: 6px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.popup-crumb-btn:hover {
-  background: var(--bg-subtle);
-  color: var(--text-primary);
-}
-
-.popup-crumb-btn.current {
-  color: var(--text-primary);
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
-  font-weight: 700;
-}
-
-.popup-crumb-sep {
-  font-size: 11px;
-  color: var(--text-muted);
-  user-select: none;
-}
-
-.popup-subcat-add-btn {
-  margin-left: auto;
-  border: 1px dashed var(--border-strong);
-  background: transparent;
-  color: var(--text-secondary);
-  border-radius: 999px;
-  padding: 1px 7px;
-  font-size: 10px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.popup-subcat-add-btn:hover {
-  border-color: var(--accent);
-  color: var(--text-primary);
-}
-
-.popup-subcat-strip {
-  display: flex;
+.popup-sub-back-btn {
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  gap: 3px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
 }
 
-.popup-subcat-strip::-webkit-scrollbar {
-  display: none;
+.popup-sub-back-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .popup-subcat-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
+  gap: 5px;
+  padding: 3px 10px;
   border-radius: 999px;
-  border: 1px solid transparent;
-  background: var(--bg-elevated);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.045);
   color: var(--text-secondary);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.popup-subcat-chip:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.2);
+  transform: translateY(-1px);
 }
 
 .popup-subcat-chip.active {
+  background: rgb(var(--bg-surface-rgb) / 0.96);
   border-color: var(--accent);
   color: var(--text-primary);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .popup-subcat-count {
   font-size: 9.5px;
-  padding: 0 4px;
+  font-weight: 700;
+  padding: 0 5px;
   border-radius: 999px;
-  background: var(--bg-subtle);
-  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+}
+
+.popup-subcat-chip.active .popup-subcat-count {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--text-primary);
 }
 
 .popup-tree-popover {
